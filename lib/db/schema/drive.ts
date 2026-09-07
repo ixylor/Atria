@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   index,
+  integer,
   jsonb,
   pgTable,
   text,
@@ -66,5 +67,56 @@ export const storageChannel = pgTable("storage_channel", {
   title: text("title"),
   isActive: boolean("is_active").notNull().default(true),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
+/**
+ * One Telegram message per chunk. `chatId` + `messageId` is the *durable*
+ * pointer: `fileId` expires from Telegram's cache and is rebuilt with
+ * `copyMessage`, so it is nullable and must never be the only way back to the
+ * bytes. `sha256` is per-chunk so a download can verify each piece
+ * independently rather than only the whole file.
+ *
+ * The column is `chunk_index` rather than `index` so no reader has to wonder
+ * whether a bare `index` means the ordinal or a database index.
+ */
+export const chunk = pgTable(
+  "chunk",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    nodeId: uuid("node_id")
+      .notNull()
+      .references(() => node.id, { onDelete: "cascade" }),
+    index: integer("chunk_index").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    chatId: text("chat_id").notNull(),
+    messageId: bigint("message_id", { mode: "number" }).notNull(),
+    fileUniqueId: text("file_unique_id").notNull(),
+    // Cache only — rebuildable via copyMessage, which returns a fresh file_id.
+    fileId: text("file_id"),
+    sha256: text("sha256").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("chunk_node_index").on(t.nodeId, t.index)],
+)
+
+/**
+ * An in-flight upload. Deliberately does *not* record which indices arrived —
+ * that is a `select chunk_index from chunk where node_id = ...`, so there is no
+ * second source of truth to fall out of sync.
+ */
+export const uploadSession = pgTable("upload_session", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  nodeId: uuid("node_id")
+    .notNull()
+    .references(() => node.id, { onDelete: "cascade" }),
+  // Denormalised from node so the chunk endpoint can authorise with one read.
+  ownerId: text("owner_id").notNull(),
+  chunkSize: integer("chunk_size").notNull(),
+  totalChunks: integer("total_chunks").notNull(),
+  status: text("status", { enum: ["active", "completed", "aborted"] })
+    .notNull()
+    .default("active"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 })
