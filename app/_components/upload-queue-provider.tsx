@@ -130,13 +130,19 @@ export function UploadQueueProvider({ children }: { children: React.ReactNode })
 
   // A reload kills in-flight uploads. Nothing is lost — stored chunks stay in
   // the database and re-dropping the file resumes — but it is worth a warning.
+  //
+  // Depends on the derived `active` boolean rather than `state` itself: state
+  // changes on roughly every `progress` dispatch (once per 4 MiB chunk), and
+  // depending on it directly would tear down and re-add this listener on
+  // every tick for no behavioral difference.
+  const active = isActive(state)
   useEffect(() => {
-    if (!isActive(state)) return
+    if (!active) return
 
     const warn = (event: BeforeUnloadEvent) => event.preventDefault()
     window.addEventListener("beforeunload", warn)
     return () => window.removeEventListener("beforeunload", warn)
-  }, [state])
+  }, [active])
 
   useEffect(() => {
     return () => {

@@ -78,6 +78,16 @@ describe("GET /api/files/[id]/preview", () => {
     expect(cacheControl).not.toContain("public")
   })
 
+  it("answers 404 for a malformed id without touching Telegram", async () => {
+    const { request, context } = previewRequest("not-a-uuid")
+
+    const response = await GET(request, context)
+
+    expect(response.status).toBe(404)
+    expect(loadPreviewPointer).not.toHaveBeenCalled()
+    expect(fetchStoredBytes).not.toHaveBeenCalled()
+  })
+
   it("answers 404 when the node has no preview", async () => {
     loadPreviewPointer.mockResolvedValue(null)
     const { request, context } = previewRequest()

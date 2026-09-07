@@ -87,6 +87,17 @@ describe("GET /api/files/[id]/chunk/[index]", () => {
     expect(fetchStoredBytes).not.toHaveBeenCalled()
   })
 
+  it("answers 404 for a malformed id without touching Telegram", async () => {
+    const { request, context } = chunkRequest("not-a-uuid")
+
+    const response = await GET(request, context)
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: "not-found" })
+    expect(loadChunkPointer).not.toHaveBeenCalled()
+    expect(fetchStoredBytes).not.toHaveBeenCalled()
+  })
+
   it("answers 404 when the chunk row does not exist", async () => {
     loadChunkPointer.mockResolvedValue(null)
     const { request, context } = chunkRequest()

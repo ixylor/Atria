@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { z } from "zod"
 import { getApiSession } from "@/lib/auth/session"
 import { TelegramError } from "@/lib/telegram/client"
 import { fetchStoredBytes } from "@/lib/telegram/fetch-bytes"
@@ -22,6 +23,11 @@ export async function GET(
   if (!session) return Response.json({ error: "unauthorized" }, { status: 401 })
 
   const { id, index: rawIndex } = await context.params
+  // A malformed id cannot name a node, so it gets the same answer a missing
+  // one does — both to keep this endpoint from leaking existence and to keep
+  // a typed URL out of the logs as a Postgres 22P02.
+  if (!z.uuid().safeParse(id).success) return notFound()
+
   const index = Number(rawIndex)
   if (!Number.isInteger(index) || index < 0) {
     return Response.json({ error: "index-out-of-range" }, { status: 400 })

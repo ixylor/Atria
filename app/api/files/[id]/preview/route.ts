@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { getApiSession } from "@/lib/auth/session"
 import { TelegramError } from "@/lib/telegram/client"
 import { fetchStoredBytes } from "@/lib/telegram/fetch-bytes"
@@ -14,6 +15,13 @@ export async function GET(
   if (!session) return Response.json({ error: "unauthorized" }, { status: 401 })
 
   const { id } = await context.params
+  // A malformed id cannot name a node, so it gets the same answer a missing
+  // one does — both to keep this endpoint from leaking existence and to keep
+  // a typed URL out of the logs as a Postgres 22P02.
+  if (!z.uuid().safeParse(id).success) {
+    return Response.json({ error: "not-found" }, { status: 404 })
+  }
+
   const pointer = await loadPreviewPointer(id)
   if (!pointer || pointer.ownerId !== session.user.id) {
     return Response.json({ error: "not-found" }, { status: 404 })

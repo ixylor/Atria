@@ -10,15 +10,8 @@ import {
   LARGE_DOWNLOAD_WARN_BYTES,
   saveBlob,
 } from "@/lib/download/browser-downloader"
+import { downloadErrorMessage } from "@/lib/download/messages"
 import { formatBytes } from "@/lib/format"
-
-const MESSAGES: Record<string, string> = {
-  "hash-mismatch": "The reassembled file did not match its checksum. Nothing was saved.",
-  "chunk-corrupt": "A stored chunk failed verification. Nothing was saved.",
-  "storage-unavailable": "Telegram storage is not reachable right now.",
-  "rate-limited": "Telegram is rate-limiting us. Try again in a moment.",
-  "not-found": "That file is no longer available.",
-}
 
 /**
  * Downloading assembles the whole file in memory, so progress is reported as a
@@ -40,7 +33,7 @@ export function DownloadButton({ entry }: { entry: DriveEntry }) {
       saveBlob(blob, entry.name)
     } catch (cause) {
       const code = cause instanceof DownloadFailedError ? cause.code : "unknown"
-      message.error(MESSAGES[code] ?? `Download failed (${code}).`)
+      message.error(downloadErrorMessage(code))
     } finally {
       setPercent(null)
     }
