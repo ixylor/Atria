@@ -11,3 +11,15 @@ export function formatBytes(bytes: number): string {
   }
   return `${value.toFixed(1)} ${UNITS[unit]}`
 }
+
+/**
+ * A timestamp that renders identically everywhere.
+ *
+ * `toLocaleString()` must never be called during SSR: the server's locale and
+ * time zone are not the viewer's, so the two renders disagree and React throws
+ * a hydration mismatch. Components show this first and upgrade to the viewer's
+ * locale after mount.
+ */
+export function formatUtcStamp(iso: string): string {
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`
+}

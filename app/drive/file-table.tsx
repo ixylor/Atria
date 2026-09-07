@@ -1,8 +1,42 @@
 "use client"
 
+import { useSyncExternalStore } from "react"
 import { Table, Typography, type TableProps } from "antd"
 import type { DriveEntry } from "@/lib/drive/list"
-import { formatBytes } from "@/lib/format"
+import { formatBytes, formatUtcStamp } from "@/lib/format"
+
+// Nothing to subscribe to — the two snapshots are the whole point, so the
+// store never changes and the unsubscribe is a no-op.
+const neverChanges = () => () => {}
+
+/**
+ * True once hydration has happened, false during SSR and the first client
+ * render. `useSyncExternalStore` rather than an effect: React reads the
+ * server snapshot for both of those renders, so there is no cascading
+ * setState for the lint rule to object to.
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    neverChanges,
+    () => true,
+    () => false,
+  )
+}
+
+/**
+ * Shows a fixed UTC stamp until hydrated, then the viewer's own locale.
+ *
+ * Calling `toLocaleString()` unconditionally during render is a hydration
+ * mismatch: the server formats in its locale and time zone, the browser in the
+ * viewer's, and React sees two different strings for the same node.
+ */
+function Timestamp({ iso }: { iso: string }) {
+  const hydrated = useHydrated()
+
+  return (
+    <time dateTime={iso}>{hydrated ? new Date(iso).toLocaleString() : formatUtcStamp(iso)}</time>
+  )
+}
 
 const columns: TableProps<DriveEntry>["columns"] = [
   {
@@ -30,7 +64,7 @@ const columns: TableProps<DriveEntry>["columns"] = [
     title: "Modified",
     dataIndex: "updatedAt",
     key: "updatedAt",
-    render: (updatedAt: string) => new Date(updatedAt).toLocaleString(),
+    render: (updatedAt: string) => <Timestamp iso={updatedAt} />,
   },
   {
     title: "SHA-256",
