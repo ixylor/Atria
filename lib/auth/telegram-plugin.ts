@@ -131,7 +131,18 @@ export function telegramLogin(options: TelegramLoginOptions) {
             accountId: state.telegramId,
           })
 
-          let user = owner?.user
+          // findAccountOwnerByKey returns a discriminated union. "orphaned"
+          // means an account row survived its user — a data-integrity fault we
+          // must not paper over, because falling through to createOAuthUser
+          // would collide with the existing account.
+          if (owner?.kind === "orphaned") {
+            ctx.context.logger.error(
+              `[telegram-login] account telegram:${state.telegramId} has no user row`,
+            )
+            throw new APIError("INTERNAL_SERVER_ERROR", { message: "Account is in an inconsistent state" })
+          }
+
+          let user = owner?.kind === "owned" ? owner.user : undefined
           if (!user) {
             // Telegram supplies no email address. A stable synthetic one
             // satisfies Better Auth's required field; nothing is ever sent to

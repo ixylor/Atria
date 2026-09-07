@@ -139,7 +139,12 @@ describe("telegram/status", () => {
     expect(result.status).toBe("ok")
     const ctx = await auth.$context
     const owner = await ctx.internalAdapter.findAccountOwnerByKey({ providerId: "telegram", accountId: "42" })
-    expect(owner?.user).toMatchObject({ telegramId: "42", telegramUsername: "vikas", name: "Vikas" })
+    expect(owner?.kind).toBe("owned")
+    expect(owner?.kind === "owned" ? owner.user : null).toMatchObject({
+      telegramId: "42",
+      telegramUsername: "vikas",
+      name: "Vikas",
+    })
   })
 
   it("reuses the existing user on a second login instead of duplicating", async () => {

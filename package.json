@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "auth:generate": "npx auth@latest generate --output lib/db/schema/auth.ts"
+    "auth:generate": "npx auth@latest generate --output lib/db/schema/auth.ts",
+    "telegram:setup": "node scripts/setup-telegram.mjs"
   },
   "dependencies": {
     "@ant-design/cssinjs": "^2.1.2",

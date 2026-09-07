@@ -30,12 +30,13 @@ describe("callTelegram", () => {
   it("never leaks the bot token in the thrown error", async () => {
     mockFetchOnce({ ok: false, error_code: 400, description: "Bad Request: chat not found" }, 400)
 
-    const error = await callTelegram("sendMessage", { chat_id: 1 }).catch((e) => e)
+    const error: unknown = await callTelegram("sendMessage", { chat_id: 1 }).catch((e) => e)
 
     expect(error).toBeInstanceOf(TelegramError)
-    expect(error.message).not.toContain("TEST-TOKEN")
-    expect(error.description).toBe("Bad Request: chat not found")
-    expect(error.errorCode).toBe(400)
+    const telegramError = error as TelegramError
+    expect(telegramError.message).not.toContain("TEST-TOKEN")
+    expect(telegramError.description).toBe("Bad Request: chat not found")
+    expect(telegramError.errorCode).toBe(400)
   })
 
   it("surfaces retry_after on 429 so callers can back off correctly", async () => {
@@ -49,10 +50,11 @@ describe("callTelegram", () => {
       429,
     )
 
-    const error = await callTelegram("sendMessage", { chat_id: 1 }).catch((e) => e)
+    const error: unknown = await callTelegram("sendMessage", { chat_id: 1 }).catch((e) => e)
 
     expect(error).toBeInstanceOf(TelegramError)
-    expect(error.retryAfter).toBe(12)
+    const telegramError = error as TelegramError
+    expect(telegramError.retryAfter).toBe(12)
   })
 })
 
