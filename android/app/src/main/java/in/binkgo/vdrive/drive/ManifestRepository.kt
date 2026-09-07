@@ -34,9 +34,20 @@ class ManifestRepository(private val api: ApiClient) {
 
     /** Null on any failure — a partial count would read as data loss. */
     suspend fun summary(): ManifestSummary? {
+        val all = entries() ?: return null
+        return ManifestSummary(fileCount = all.size, totalBytes = all.sumOf { it.size })
+    }
+
+    /**
+     * Every ready file the caller owns, following the keyset cursor to the end.
+     *
+     * Null on any failure rather than a partial list: a short list would make
+     * the gallery mark already-backed-up photos as missing, and the user would
+     * re-upload them.
+     */
+    suspend fun entries(): List<ManifestEntry>? {
         var cursor: String? = null
-        var count = 0
-        var bytes = 0L
+        val all = ArrayList<ManifestEntry>()
 
         while (true) {
             val path =
@@ -45,10 +56,8 @@ class ManifestRepository(private val api: ApiClient) {
             val page =
                 runCatching { json.decodeFromString<ManifestPage>(body) }.getOrNull() ?: return null
 
-            count += page.items.size
-            bytes += page.items.sumOf { it.size }
-
-            cursor = page.nextCursor ?: return ManifestSummary(count, bytes)
+            all.addAll(page.items)
+            cursor = page.nextCursor ?: return all
         }
     }
 }

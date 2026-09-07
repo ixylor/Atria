@@ -14,11 +14,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /**
- * One screen for every state. Slice 2 replaces the [AppUiState.Drive] branch
- * with the gallery; the rest is the shell it lives in.
+ * One screen for every state.
+ *
+ * [AppUiState.Drive] hands off to the gallery and gets the full window — the
+ * grid is edge-to-edge, so it must not inherit the centred, padded column the
+ * other states use.
  */
 @Composable
-fun AppScreen(state: AppUiState, onSignIn: () -> Unit, onRetry: () -> Unit) {
+fun AppScreen(
+    state: AppUiState,
+    onSignIn: () -> Unit,
+    onRetry: () -> Unit,
+    drive: @Composable () -> Unit,
+) {
+    if (state is AppUiState.Drive) {
+        drive()
+        return
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -51,13 +64,11 @@ fun AppScreen(state: AppUiState, onSignIn: () -> Unit, onRetry: () -> Unit) {
                 )
             }
 
-            is AppUiState.Drive -> {
-                Text("Signed in", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "${state.summary.fileCount} files · ${state.summary.totalBytes} bytes",
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
+            // Handled above, before the column — the gallery needs the whole
+            // window. Kept here so the `when` stays exhaustive without an else,
+            // which is what makes a new state a compile error rather than a
+            // blank screen.
+            is AppUiState.Drive -> Unit
 
             // The URL is shown because a wrong -Pvdrive.serverUrl is the most
             // likely cause and is invisible from inside the app otherwise.

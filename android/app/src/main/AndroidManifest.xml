@@ -4,6 +4,29 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!--
+      Reading the camera roll splits three ways across the versions this app
+      supports, and the split is not cosmetic — asking for the wrong one on the
+      wrong version is denied outright.
+
+      API 33+ replaced the single storage permission with per-type ones. API 34
+      added partial access: the user may grant only a hand-picked selection, and
+      the app then legitimately sees an incomplete gallery rather than an error.
+      API 24-32 have only the old blanket read, which 33+ ignores.
+    -->
+    <uses-permission
+        android:name="android.permission.READ_MEDIA_IMAGES"
+        android:minSdkVersion="33" />
+    <uses-permission
+        android:name="android.permission.READ_MEDIA_VIDEO"
+        android:minSdkVersion="33" />
+    <uses-permission
+        android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+        android:minSdkVersion="34" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

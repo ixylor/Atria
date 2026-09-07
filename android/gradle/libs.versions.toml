@@ -17,8 +17,14 @@ serialization = "1.7.3"
 coroutines = "1.9.0"
 datastore = "1.1.1"
 turbine = "1.1.0"
+coil = "2.7.0"
 
 [libraries]
+# Loads content:// thumbnails straight into Compose. Doing this by hand means
+# a bitmap cache, a decode pool, and per-tile cancellation on scroll — all of
+# which Coil already does correctly.
+coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+coil-video = { group = "io.coil-kt", name = "coil-video", version.ref = "coil" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

@@ -25,7 +25,23 @@ sealed interface ApiResult<out T> {
     data class Offline(val cause: Throwable) : ApiResult<Nothing>
 }
 
+/**
+ * A raw answer, for callers that need more than [ApiResult] carries.
+ *
+ * The chunked uploader is the reason this exists: it has to tell 429 from 503
+ * and it has to honour `Retry-After`, and [ApiResult.ServerError] deliberately
+ * throws both away because no UI state depends on them.
+ */
+sealed interface RawResult {
+    data class Answered(val status: Int, val body: String, val retryAfterSeconds: Long?) :
+        RawResult
+
+    /** The request never got an answer. Worth retrying. */
+    data class Failed(val cause: Throwable) : RawResult
+}
+
 private val JSON = "application/json; charset=utf-8".toMediaType()
+private val OCTET_STREAM = "application/octet-stream".toMediaType()
 
 class ApiClient(
     val baseUrl: String,
@@ -36,6 +52,18 @@ class ApiClient(
             .cookieJar(cookieJar)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+
+    /**
+     * Shares the cookie jar and connection pool with [http], but tolerates a
+     * slow uplink. A 4 MiB chunk on a weak connection can outlast a 30-second
+     * write timeout, and cutting it off only makes the uploader resend bytes
+     * that were arriving.
+     */
+    private val upload =
+        http.newBuilder()
+            .writeTimeout(5, TimeUnit.MINUTES)
+            .readTimeout(5, TimeUnit.MINUTES)
             .build()
 
     suspend fun get(path: String): ApiResult<String> =
@@ -50,6 +78,62 @@ class ApiClient(
      */
     suspend fun postJson(path: String, body: String = "{}"): ApiResult<String> =
         execute(Request.Builder().url(baseUrl + path).post(body.toRequestBody(JSON)).build())
+
+    /**
+     * Posts raw bytes and reports the status and `Retry-After` verbatim.
+     *
+     * A longer write timeout than the shared default: a 4 MiB chunk over a
+     * phone's uplink can legitimately take a while, and killing it mid-flight
+     * would just make the uploader retry bytes that were arriving fine.
+     */
+    suspend fun postBytes(
+        path: String,
+        bytes: ByteArray,
+        headers: Map<String, String> = emptyMap(),
+    ): RawResult =
+        withContext(Dispatchers.IO) {
+            val builder =
+                Request.Builder().url(baseUrl + path).post(bytes.toRequestBody(OCTET_STREAM))
+            headers.forEach { (name, value) -> builder.header(name, value) }
+
+            try {
+                upload.newCall(builder.build()).execute().use { response ->
+                    if (response.code == 401) cookieJar.clear()
+                    RawResult.Answered(
+                        status = response.code,
+                        body = response.body?.string().orEmpty(),
+                        // Telegram tells the server exactly how long to wait and
+                        // the server passes it on; guessing instead is how one
+                        // 429 becomes a cascade of them.
+                        retryAfterSeconds = response.header("retry-after")?.toLongOrNull(),
+                    )
+                }
+            } catch (error: IOException) {
+                RawResult.Failed(error)
+            }
+        }
+
+    /** JSON POST that reports the status, for the same reasons as [postBytes]. */
+    suspend fun postJsonRaw(path: String, body: String): RawResult =
+        withContext(Dispatchers.IO) {
+            try {
+                upload
+                    .newCall(
+                        Request.Builder().url(baseUrl + path).post(body.toRequestBody(JSON)).build()
+                    )
+                    .execute()
+                    .use { response ->
+                        if (response.code == 401) cookieJar.clear()
+                        RawResult.Answered(
+                            status = response.code,
+                            body = response.body?.string().orEmpty(),
+                            retryAfterSeconds = response.header("retry-after")?.toLongOrNull(),
+                        )
+                    }
+            } catch (error: IOException) {
+                RawResult.Failed(error)
+            }
+        }
 
     private suspend fun execute(request: Request): ApiResult<String> =
         withContext(Dispatchers.IO) {
