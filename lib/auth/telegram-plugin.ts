@@ -1,4 +1,5 @@
-import { createAuthEndpoint } from "better-auth/api"
+import { APIError, createAuthEndpoint } from "better-auth/api"
+import { setSessionCookie } from "better-auth/cookies"
 import type { BetterAuthPlugin } from "better-auth"
 import { z } from "zod"
 
@@ -51,6 +52,112 @@ export function telegramLogin(options: TelegramLoginOptions) {
             url: `https://t.me/${options.botUsername}?start=${nonce}`,
             expiresAt: expiresAt.toISOString(),
           })
+        },
+      ),
+
+      /**
+       * Server-only: called by the Telegram webhook route once it has verified
+       * the request genuinely came from Telegram. Never exposed over HTTP —
+       * anything that can reach this can log in as anyone.
+       */
+      telegramBind: createAuthEndpoint.serverOnly(
+        {
+          method: "POST",
+          body: z.object({
+            nonce: z.string().min(16).max(128),
+            telegramId: z.string().min(1),
+            username: z.string().optional(),
+            firstName: z.string().optional(),
+          }),
+        },
+        async (ctx) => {
+          const identifier = `${LOGIN_IDENTIFIER_PREFIX}${ctx.body.nonce}`
+          const existing = await ctx.context.internalAdapter.findVerificationValue(identifier)
+
+          if (!existing || new Date(existing.expiresAt).getTime() < Date.now()) {
+            return ctx.json({ bound: false })
+          }
+
+          const state = JSON.parse(existing.value) as LoginState
+          if (state.status !== "pending") {
+            // Already bound. Rebinding would let a second Telegram user take
+            // over a login someone else initiated.
+            return ctx.json({ bound: false })
+          }
+
+          await ctx.context.internalAdapter.updateVerificationByIdentifier(identifier, {
+            value: JSON.stringify({
+              status: "bound",
+              telegramId: ctx.body.telegramId,
+              username: ctx.body.username,
+              firstName: ctx.body.firstName,
+            } satisfies LoginState),
+          })
+
+          return ctx.json({ bound: true })
+        },
+      ),
+
+      telegramStatus: createAuthEndpoint(
+        "/telegram/status",
+        {
+          method: "GET",
+          query: z.object({ nonce: z.string().min(16).max(128) }),
+        },
+        async (ctx) => {
+          const identifier = `${LOGIN_IDENTIFIER_PREFIX}${ctx.query.nonce}`
+          const existing = await ctx.context.internalAdapter.findVerificationValue(identifier)
+
+          if (!existing || new Date(existing.expiresAt).getTime() < Date.now()) {
+            // One response for "never existed" and "expired", so this endpoint
+            // cannot be used to probe which nonces are live.
+            return ctx.json({ status: "expired" as const })
+          }
+
+          const state = JSON.parse(existing.value) as LoginState
+          if (state.status === "pending") {
+            return ctx.json({ status: "pending" as const })
+          }
+
+          // Consume atomically: whoever wins this call gets the session, and a
+          // replay finds nothing.
+          const consumed = await ctx.context.internalAdapter.consumeVerificationValue(identifier)
+          if (!consumed) {
+            return ctx.json({ status: "expired" as const })
+          }
+
+          const owner = await ctx.context.internalAdapter.findAccountOwnerByKey({
+            providerId: "telegram",
+            accountId: state.telegramId,
+          })
+
+          let user = owner?.user
+          if (!user) {
+            // Telegram supplies no email address. A stable synthetic one
+            // satisfies Better Auth's required field; nothing is ever sent to
+            // it, and the .local TLD cannot resolve.
+            const created = await ctx.context.internalAdapter.createOAuthUser(
+              {
+                email: `telegram-${state.telegramId}@telegram.local`,
+                emailVerified: false,
+                name: state.firstName ?? state.username ?? `Telegram ${state.telegramId}`,
+                image: null,
+                telegramId: state.telegramId,
+                telegramUsername: state.username,
+              } as never,
+              { providerId: "telegram", accountId: state.telegramId },
+            )
+            user = created?.user
+          }
+
+          if (!user) {
+            throw new APIError("INTERNAL_SERVER_ERROR", { message: "Could not provision user" })
+          }
+
+          const session = await ctx.context.internalAdapter.createSession(user.id)
+          await setSessionCookie(ctx, { session, user })
+
+          return ctx.json({ status: "ok" as const })
         },
       ),
     },
