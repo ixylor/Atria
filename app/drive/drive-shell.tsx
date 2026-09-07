@@ -1,7 +1,10 @@
 "use client"
 
-import { Card, Flex, Typography } from "antd"
+import { Flex, Typography } from "antd"
+import type { DriveEntry } from "@/lib/drive/list"
+import { FileTable } from "./file-table"
 import { SignOutButton } from "./sign-out-button"
+import { UploadPanel } from "./upload-panel"
 
 /**
  * antd ships no "use client" directives, so its components cannot be rendered
@@ -9,7 +12,7 @@ import { SignOutButton } from "./sign-out-button"
  * therefore lives in client components like this one, and the server component
  * only resolves the session and passes plain data down.
  */
-export function DriveShell({ userName }: { userName: string }) {
+export function DriveShell({ userName, entries }: { userName: string; entries: DriveEntry[] }) {
   return (
     <Flex vertical gap={24} flex={1} style={{ padding: 24 }}>
       <Flex align="center" justify="space-between">
@@ -19,11 +22,8 @@ export function DriveShell({ userName }: { userName: string }) {
         <SignOutButton />
       </Flex>
 
-      <Card>
-        <Typography.Text type="secondary">
-          No files yet. Uploading arrives in the next slice.
-        </Typography.Text>
-      </Card>
+      <UploadPanel />
+      <FileTable entries={entries} />
     </Flex>
   )
 }
