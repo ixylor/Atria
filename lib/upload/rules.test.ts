@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import {
   CHUNK_SIZE,
   MAX_FILE_SIZE,
+  MAX_PREVIEW_BYTES,
+  PREVIEW_MAX_EDGE,
   expectedChunkLength,
   nodeNameSchema,
   totalChunksFor,
@@ -70,5 +72,20 @@ describe("nodeNameSchema", () => {
 
   it("rejects a name longer than 255 characters", () => {
     expect(nodeNameSchema.safeParse("x".repeat(256)).success).toBe(false)
+  })
+})
+
+describe("preview limits", () => {
+  it("caps a preview at 100 KB", () => {
+    expect(MAX_PREVIEW_BYTES).toBe(102_400)
+  })
+
+  it("caps a preview's long edge at 512 px", () => {
+    expect(PREVIEW_MAX_EDGE).toBe(512)
+  })
+
+  // The whole point of a preview is that it is far cheaper than a chunk.
+  it("keeps a preview far smaller than one chunk", () => {
+    expect(MAX_PREVIEW_BYTES).toBeLessThan(CHUNK_SIZE / 10)
   })
 })

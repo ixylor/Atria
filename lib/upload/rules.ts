@@ -57,3 +57,14 @@ export const nodeNameSchema = z
   .refine((name) => name !== "." && name !== "..", {
     message: "name may not be . or ..",
   })
+
+/**
+ * A preview exists to make a grid tile cheap, so its size is a product
+ * decision rather than a platform limit: 100 KB keeps a screenful of tiles to
+ * a couple of megabytes, and one Telegram message per tile instead of a
+ * multi-megabyte original.
+ */
+export const MAX_PREVIEW_BYTES = 100 * 1024
+
+/** Long-edge cap. Large enough for a retina grid tile, small enough to stay under the byte cap. */
+export const PREVIEW_MAX_EDGE = 512
