@@ -1,66 +1,42 @@
 "use client"
 
-import { useState } from "react"
-import { useRouter } from "next/navigation"
 import { InboxOutlined } from "@ant-design/icons"
-import { Alert, Typography, Upload, type UploadProps } from "antd"
+import { Typography, Upload, type UploadProps } from "antd"
+import { useUploadQueue } from "@/app/_components/upload-queue-provider"
 import { formatBytes } from "@/lib/format"
-import { UploadFailedError, uploadFile } from "@/lib/upload/browser-uploader"
 import { MAX_FILE_SIZE } from "@/lib/upload/rules"
 
-const MESSAGES: Record<string, string> = {
-  "name-taken": "A file with that name is already here. Rename it and try again.",
-  "storage-unavailable": "Telegram storage is not reachable. Check the storage channel setup.",
-  "session-expired": "That upload timed out. Drop the file again to resume where it stopped.",
-  "chunk-corrupt": "A chunk arrived corrupted. Try the upload again.",
-}
-
 /**
- * antd's Upload handles the picker, the drag target, and the per-file list;
- * `customRequest` replaces its single-POST transport with our chunked
- * protocol. Everything else here is error copy.
+ * A dropzone and nothing else.
+ *
+ * Transport, progress, and error state live in the upload queue, which is
+ * mounted above the page: a panel that owned them would go silent the moment
+ * the user navigated away mid-upload.
+ *
+ * `beforeUpload` returning false is what stops antd from transporting the file
+ * itself, and `fileList={[]}` suppresses its own list — the tray is the list.
  */
 export function UploadPanel({ parentId = null }: { parentId?: string | null }) {
-  const router = useRouter()
-  const [error, setError] = useState<string | null>(null)
+  const { enqueue } = useUploadQueue()
 
-  const customRequest: UploadProps["customRequest"] = ({ file, onProgress, onSuccess, onError }) => {
-    setError(null)
-    uploadFile(file as File, {
-      parentId,
-      onProgress: ({ uploadedBytes, totalBytes }) => {
-        onProgress?.({ percent: totalBytes === 0 ? 100 : (uploadedBytes / totalBytes) * 100 })
-      },
-    })
-      .then((result) => {
-        onSuccess?.(result)
-        // The listing is a server-component read, so only the server can
-        // produce the new row.
-        router.refresh()
-      })
-      .catch((cause: unknown) => {
-        const code = cause instanceof UploadFailedError ? cause.code : "unknown"
-        setError(MESSAGES[code] ?? `Upload failed (${code}).`)
-        onError?.(cause instanceof Error ? cause : new Error(String(cause)))
-      })
+  const beforeUpload: UploadProps["beforeUpload"] = (_file, fileList) => {
+    // antd calls this once per file with the whole batch; enqueue the batch on
+    // the first call and ignore the rest, or a ten-file drop enqueues fifty-five.
+    if (_file === fileList[0]) enqueue(fileList, parentId)
+    return false
   }
 
   return (
-    <>
-      {error && (
-        <Alert type="error" title={error} closable={{ onClose: () => setError(null) }} />
-      )}
-      <Upload.Dragger multiple customRequest={customRequest}>
-        <p style={{ fontSize: 32, margin: 0 }}>
-          <InboxOutlined />
-        </p>
-        <Typography.Paragraph style={{ marginBottom: 0 }}>
-          Drop files here, or click to choose
-        </Typography.Paragraph>
-        <Typography.Text type="secondary">
-          Up to {formatBytes(MAX_FILE_SIZE)} per file, stored as 4 MB chunks in Telegram
-        </Typography.Text>
-      </Upload.Dragger>
-    </>
+    <Upload.Dragger multiple beforeUpload={beforeUpload} fileList={[]}>
+      <p style={{ fontSize: 32, margin: 0 }}>
+        <InboxOutlined />
+      </p>
+      <Typography.Paragraph style={{ marginBottom: 0 }}>
+        Drop files here, or click to choose
+      </Typography.Paragraph>
+      <Typography.Text type="secondary">
+        Up to {formatBytes(MAX_FILE_SIZE)} per file, stored as 4 MB chunks in Telegram
+      </Typography.Text>
+    </Upload.Dragger>
   )
 }
