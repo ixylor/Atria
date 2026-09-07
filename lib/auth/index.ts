@@ -3,6 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { nextCookies } from "better-auth/next-js"
 import { db } from "@/lib/db"
 import { env } from "@/lib/env"
+import { telegramLogin } from "./telegram-plugin"
 
 export const auth = betterAuth({
   appName: "v-drive",
@@ -29,7 +30,7 @@ export const auth = betterAuth({
     useSecureCookies: process.env.NODE_ENV === "production",
   },
   // nextCookies must be last so it observes cookies set by other plugins.
-  plugins: [nextCookies()],
+  plugins: [telegramLogin({ botUsername: env.TELEGRAM_BOT_USERNAME }), nextCookies()],
 })
 
 export type Session = typeof auth.$Infer.Session
