@@ -42,3 +42,6 @@ next-env.d.ts
 
 # subagent-driven-development scratch (ledger, briefs, review packages)
 .superpowers/
+
+# Claude Code local overrides (skills symlinks in .claude/skills are tracked)
+.claude/settings.local.json

@@ -1,0 +1,5 @@
+# Gradle's wrapper script is executed by /bin/sh on Linux and macOS. CRLF line
+# endings make it fail with a bare "bad interpreter", so pin it to LF whatever
+# core.autocrlf says on the checkout machine.
+android/gradlew text eol=lf
+android/gradle/wrapper/gradle-wrapper.jar binary
