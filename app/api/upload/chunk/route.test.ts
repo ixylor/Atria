@@ -172,6 +172,17 @@ describe("POST /api/upload/chunk", () => {
     expect(insertChunk).not.toHaveBeenCalled()
   })
 
+  it("answers 503 when no storage channel is configured, rather than an unhandled 500", async () => {
+    pickStorageChannel.mockRejectedValue(new Error("No active storage channel."))
+
+    const response = await POST(chunkRequest(new ArrayBuffer(CHUNK_SIZE)))
+
+    expect(response.status).toBe(503)
+    expect((await response.json()).error).toBe("storage-unavailable")
+    expect(sendDocument).not.toHaveBeenCalled()
+    expect(insertChunk).not.toHaveBeenCalled()
+  })
+
   it("reports a non-rate-limit Telegram failure as a gateway error, without the bot token", async () => {
     sendDocument.mockRejectedValue(
       new TelegramError("sendDocument", {
