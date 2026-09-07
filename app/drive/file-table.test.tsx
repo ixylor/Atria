@@ -43,3 +43,20 @@ describe("FileTable server rendering", () => {
     expect(html).toContain("No files yet")
   })
 })
+
+describe("FileTable download affordance", () => {
+  it("offers a download action for a file", () => {
+    const html = renderToStaticMarkup(<FileTable entries={[entry]} />)
+
+    expect(html).toContain("Download")
+  })
+
+  // A folder has no bytes; offering the action would be a dead button.
+  it("offers no download action for a folder", () => {
+    const folder = { ...entry, id: "f1", kind: "folder" as const, name: "photos", size: 0, sha256: null, mimeType: null }
+
+    const html = renderToStaticMarkup(<FileTable entries={[folder]} />)
+
+    expect(html).not.toContain("Download")
+  })
+})
