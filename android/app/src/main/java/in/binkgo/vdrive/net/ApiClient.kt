@@ -44,9 +44,24 @@ private val JSON = "application/json; charset=utf-8".toMediaType()
 private val OCTET_STREAM = "application/octet-stream".toMediaType()
 
 class ApiClient(
-    val baseUrl: String,
+    baseUrl: String,
     private val cookieJar: PersistentCookieJar,
 ) {
+    /**
+     * Mutable so the server can be repointed without a reinstall.
+     *
+     * Every request builds its URL from this at call time, so a change takes
+     * effect on the next call. Volatile because the setter runs on the main
+     * thread while requests are dispatched on IO threads.
+     *
+     * Switching hosts means the session cookie no longer matches, so callers
+     * should expect to sign in again — that is correct rather than a bug: a
+     * session on one server says nothing about another.
+     */
+    @Volatile
+    var baseUrl: String = baseUrl
+        private set
+
     private val http =
         OkHttpClient.Builder()
             .cookieJar(cookieJar)
@@ -65,6 +80,18 @@ class ApiClient(
             .writeTimeout(5, TimeUnit.MINUTES)
             .readTimeout(5, TimeUnit.MINUTES)
             .build()
+
+    /**
+     * Repoints at another server and drops the cookies for the old one.
+     *
+     * Clearing is the point: a cookie minted by a different server is useless
+     * at best, and at worst leaves the app looking signed in while every
+     * request comes back 401.
+     */
+    fun repoint(url: String) {
+        baseUrl = url.trimEnd('/')
+        cookieJar.clear()
+    }
 
     suspend fun get(path: String): ApiResult<String> =
         execute(Request.Builder().url(baseUrl + path).get().build())

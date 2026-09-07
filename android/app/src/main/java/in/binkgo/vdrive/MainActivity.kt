@@ -81,6 +81,13 @@ class MainActivity : ComponentActivity() {
                         state = state,
                         onSignIn = viewModel::signIn,
                         onRetry = viewModel::restore,
+                        onServerUrlChange = { url ->
+                            AppGraph.setServerUrl(this@MainActivity, url)
+                            // The cookies for the old host are gone, so the
+                            // session has to be re-evaluated against the new
+                            // one rather than assumed still valid.
+                            viewModel.restore()
+                        },
                         drive = {
                             val drive = state as AppUiState.Drive
 
@@ -124,6 +131,14 @@ class MainActivity : ComponentActivity() {
                                             gallery = galleryState,
                                             serverUrl = AppGraph.api(application).baseUrl,
                                             onRetryFailed = gallery::retryFailed,
+                                            onServerUrlChange = { url ->
+                                                AppGraph.setServerUrl(this@MainActivity, url)
+                                                viewModel.restore()
+                                            },
+                                            onServerUrlReset = {
+                                                AppGraph.resetServerUrl(this@MainActivity)
+                                                viewModel.restore()
+                                            },
                                             padding = padding,
                                         )
                                     },

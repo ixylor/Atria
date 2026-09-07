@@ -15,14 +15,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +53,8 @@ fun ProfileScreen(
     gallery: GalleryState,
     serverUrl: String,
     onRetryFailed: () -> Unit,
+    onServerUrlChange: (String) -> Unit,
+    onServerUrlReset: () -> Unit,
     padding: PaddingValues,
 ) {
     Column(
@@ -148,13 +156,42 @@ fun ProfileScreen(
         }
 
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Server", style = MaterialTheme.typography.titleMedium)
-                // Shown because it is compiled into the build and otherwise
-                // invisible — when the app cannot reach v-drive, this is the
-                // first thing worth checking.
                 Text(
-                    serverUrl,
+                    // Editable rather than just displayed: the address is
+                    // otherwise compiled into the APK, so a tunnel URL change
+                    // or a build from the IDE silently strands the app on an
+                    // address it cannot reach.
+                    "Change this when the tunnel URL changes, instead of reinstalling.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
+
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text("Server URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onServerUrlChange(draft) },
+                        // A blank field would resolve to the build default,
+                        // which looks like the save silently did nothing.
+                        enabled = draft.isNotBlank() && draft.trimEnd('/') != serverUrl,
+                    ) {
+                        Text("Save & reconnect")
+                    }
+                    OutlinedButton(onClick = onServerUrlReset) { Text("Reset") }
+                }
+
+                Text(
+                    "Saving signs you out — a session on one server means nothing on another.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -3,12 +3,18 @@ package `in`.binkgo.vdrive.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -25,6 +31,7 @@ fun AppScreen(
     state: AppUiState,
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
+    onServerUrlChange: (String) -> Unit,
     drive: @Composable () -> Unit,
 ) {
     if (state is AppUiState.Drive) {
@@ -70,12 +77,37 @@ fun AppScreen(
             // blank screen.
             is AppUiState.Drive -> Unit
 
-            // The URL is shown because a wrong -Pvdrive.serverUrl is the most
-            // likely cause and is invisible from inside the app otherwise.
+            // Editable here, not just displayed. A wrong address is the most
+            // likely cause of this screen, and the settings tab that can fix it
+            // lives behind being signed in — which needs a reachable server.
+            // Without this field the app is stuck in a loop it cannot leave.
             is AppUiState.Unreachable -> {
                 Text("Can't reach v-drive", style = MaterialTheme.typography.headlineSmall)
-                Text(state.serverUrl, style = MaterialTheme.typography.bodySmall)
-                Button(onClick = onRetry) { Text("Retry") }
+                Text(
+                    "Check the address below. A tunnel URL changes every time the tunnel restarts.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                var draft by remember(state.serverUrl) { mutableStateOf(state.serverUrl) }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text("Server URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Button(
+                    onClick = {
+                        if (draft.isNotBlank() && draft.trimEnd('/') != state.serverUrl) {
+                            onServerUrlChange(draft)
+                        }
+                        onRetry()
+                    }
+                ) {
+                    Text("Retry")
+                }
             }
         }
     }
