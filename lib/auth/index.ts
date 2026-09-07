@@ -1,0 +1,35 @@
+import { betterAuth } from "better-auth"
+import { drizzleAdapter } from "better-auth/adapters/drizzle"
+import { nextCookies } from "better-auth/next-js"
+import { db } from "@/lib/db"
+import { env } from "@/lib/env"
+
+export const auth = betterAuth({
+  appName: "v-drive",
+  baseURL: env.BETTER_AUTH_URL,
+  secret: env.BETTER_AUTH_SECRET,
+  database: drizzleAdapter(db, { provider: "pg" }),
+  // Telegram is the only sign-in method (spec: "Telegram only"). No passwords
+  // to reset, no email deliverability to operate.
+  emailAndPassword: { enabled: false },
+  user: {
+    additionalFields: {
+      // unique so two rows can never claim the same Telegram account. Postgres
+      // permits many NULLs under a unique constraint, which is what we want
+      // for any future non-Telegram user.
+      telegramId: { type: "string", required: false, input: false, unique: true },
+      telegramUsername: { type: "string", required: false, input: false },
+    },
+  },
+  session: {
+    expiresIn: 60 * 60 * 24 * 7,
+    cookieCache: { enabled: true, maxAge: 60 * 5 },
+  },
+  advanced: {
+    useSecureCookies: process.env.NODE_ENV === "production",
+  },
+  // nextCookies must be last so it observes cookies set by other plugins.
+  plugins: [nextCookies()],
+})
+
+export type Session = typeof auth.$Infer.Session
