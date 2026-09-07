@@ -7,6 +7,19 @@ import { formatBytes } from "@/lib/format"
 import { MAX_FILE_SIZE } from "@/lib/upload/rules"
 
 /**
+ * antd calls `beforeUpload` once per file with the whole batch as the second
+ * argument. Enqueuing on every call would turn a ten-file drop into
+ * fifty-five items, so the batch is claimed exactly once — on the call for
+ * its first file.
+ *
+ * Exported so tests can drive this exact decision rather than a hand-copied
+ * stand-in that could drift from what the component actually does.
+ */
+export function isFirstOfBatch(file: File, fileList: readonly File[]): boolean {
+  return file === fileList[0]
+}
+
+/**
  * A dropzone and nothing else.
  *
  * Transport, progress, and error state live in the upload queue, which is
@@ -20,14 +33,20 @@ export function UploadPanel({ parentId = null }: { parentId?: string | null }) {
   const { enqueue } = useUploadQueue()
 
   const beforeUpload: UploadProps["beforeUpload"] = (_file, fileList) => {
-    // antd calls this once per file with the whole batch; enqueue the batch on
-    // the first call and ignore the rest, or a ten-file drop enqueues fifty-five.
-    if (_file === fileList[0]) enqueue(fileList, parentId)
+    if (isFirstOfBatch(_file, fileList)) enqueue(fileList, parentId)
     return false
   }
 
   return (
-    <Upload.Dragger multiple beforeUpload={beforeUpload} fileList={[]}>
+    <Upload.Dragger
+      multiple
+      beforeUpload={beforeUpload}
+      fileList={[]}
+      // The tray is the upload list, so antd's own list stays empty and there
+      // is no list state to keep in sync. Present only to satisfy the
+      // controlled-fileList contract; it is a deliberate no-op.
+      onChange={() => {}}
+    >
       <p style={{ fontSize: 32, margin: 0 }}>
         <InboxOutlined />
       </p>

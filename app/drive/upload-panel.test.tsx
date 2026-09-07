@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { renderToStaticMarkup } from "react-dom/server"
 import { UploadQueueProvider } from "@/app/_components/upload-queue-provider"
-import { UploadPanel } from "./upload-panel"
+import { isFirstOfBatch, UploadPanel } from "./upload-panel"
 
 // The provider calls `useRouter()` unconditionally (it debounces `router.refresh()`
 // after a successful upload). Outside a mounted Next.js app router there is no
@@ -57,10 +57,11 @@ describe("UploadPanel beforeUpload batch identity", () => {
     const files = Array.from({ length: 10 }, (_, i) => makeFile(`file-${i}.txt`))
     const enqueue = vi.fn()
 
-    // Mirrors UploadPanel's beforeUpload body directly, since there is no DOM
-    // to drive the real <Upload.Dragger/> through a drop.
+    // Drives the panel's real beforeUpload body via the exported
+    // isFirstOfBatch decision — not a hand-copied stand-in — since there is
+    // no DOM to drive the real <Upload.Dragger/> through a drop.
     const beforeUpload = (_file: File, fileList: File[]) => {
-      if (_file === fileList[0]) enqueue(fileList, null)
+      if (isFirstOfBatch(_file, fileList)) enqueue(fileList, null)
       return false
     }
 
