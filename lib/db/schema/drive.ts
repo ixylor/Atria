@@ -72,9 +72,9 @@ export const storageChannel = pgTable("storage_channel", {
 
 /**
  * One Telegram message per chunk. `chatId` + `messageId` is the *durable*
- * pointer: `fileId` expires from Telegram's cache and is rebuilt with
- * `copyMessage`, so it is nullable and must never be the only way back to the
- * bytes. `sha256` is per-chunk so a download can verify each piece
+ * pointer: a `getFile` download link expires after about an hour (the fix is
+ * another `getFile`), and `fileId` itself can stop being recognised, so it is
+ * nullable and must never be the only way back to the bytes. `sha256` is per-chunk so a download can verify each piece
  * independently rather than only the whole file.
  *
  * The column is `chunk_index` rather than `index` so no reader has to wonder
@@ -92,7 +92,8 @@ export const chunk = pgTable(
     chatId: text("chat_id").notNull(),
     messageId: bigint("message_id", { mode: "number" }).notNull(),
     fileUniqueId: text("file_unique_id").notNull(),
-    // Cache only — rebuildable via copyMessage, which returns a fresh file_id.
+    // Cache only. Rebuildable via forwardMessage — *not* copyMessage, which
+    // returns a bare MessageId and so never reveals a file_id.
     fileId: text("file_id"),
     sha256: text("sha256").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
