@@ -84,7 +84,9 @@ describe("queueReducer", () => {
   it("ignores an action for an id that is no longer in the queue", () => {
     const state = enqueued(["a.jpg", 100])
 
-    expect(queueReducer(state, { type: "succeeded", id: "gone" })).toEqual(state)
+    const result = queueReducer(state, { type: "succeeded", id: "gone" })
+    expect(result).toBe(state)
+    expect(result.items).toBe(state.items)
   })
 
   it("drops finished, failed, and canceled items but keeps the running one", () => {

@@ -114,6 +114,13 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
 
     case "clear-finished":
       return { items: state.items.filter((item) => !FINISHED.includes(item.status)) }
+
+    default: {
+      // A new QueueAction variant without a case here is a compile error rather
+      // than a silently dropped action.
+      const unhandled: never = action
+      throw new Error(`unhandled queue action: ${JSON.stringify(unhandled)}`)
+    }
   }
 }
 
