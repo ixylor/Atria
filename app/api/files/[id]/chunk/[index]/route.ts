@@ -9,7 +9,10 @@ import { loadChunkPointer, persistChunkFileId } from "./repository"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-const NOT_FOUND = Response.json({ error: "not-found" }, { status: 404 })
+// A fresh Response per call, never a module-level constant: a Response body
+// is a single-use stream, so a shared instance serves the first 404 and then
+// throws "Body is unusable" on every one after it.
+const notFound = () => Response.json({ error: "not-found" }, { status: 404 })
 
 export async function GET(
   request: Request,
@@ -28,7 +31,7 @@ export async function GET(
   // A missing node, someone else's node, and a half-uploaded node all answer
   // the same way, so this endpoint cannot be used to probe for node ids.
   if (!pointer || pointer.ownerId !== session.user.id || pointer.nodeStatus !== "ready") {
-    return NOT_FOUND
+    return notFound()
   }
 
   try {

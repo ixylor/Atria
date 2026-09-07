@@ -91,7 +91,10 @@ describe("GET /api/files/[id]/chunk/[index]", () => {
     loadChunkPointer.mockResolvedValue(null)
     const { request, context } = chunkRequest()
 
-    expect((await GET(request, context)).status).toBe(404)
+    const response = await GET(request, context)
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: "not-found" })
   })
 
   it("rejects an index beyond the node's chunk count", async () => {
@@ -166,7 +169,10 @@ describe("GET /api/files/[id]/chunk/[index]", () => {
     loadChunkPointer.mockResolvedValue({ ...pointer, nodeStatus: "pending" })
     const { request, context } = chunkRequest()
 
-    expect((await GET(request, context)).status).toBe(404)
+    const response = await GET(request, context)
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: "not-found" })
   })
 
   it("accepts the last index of a multi-chunk file", async () => {
