@@ -2969,3 +2969,46 @@ Specifically **not** yet proven end to end: `sendDocument` against the live
 Bot API, the durable `(chatId, messageId)` pointer round-tripping, whole-file
 `sha256sum` agreement, resume across a real interruption, and the 429 /
 `retry_after` path.
+
+---
+
+## Task 10 verified live (2026-09-07)
+
+**Storage target is a stopgap.** No private channel existed, so
+`storage_channel` was seeded with the operator's own bot DM
+(`576961137`, reachable because they had already `/start`ed the bot).
+`-4428198117` remains unreachable. Moving to a real `-100…` channel is an
+insert plus deactivating this row; chunks already stored keep working,
+because `(chatId, messageId)` stays valid.
+
+Run against the live Bot API and Neon:
+
+- **Single chunk** — 1024 B → one message, pointer `(576961137, 7)`,
+  `file_unique_id AgAD5CUAAgc28VQ`, node `ready`, stored `sha256` equal to the
+  locally computed digest.
+- **Multi chunk** — 4 MiB + 1000 B → `totalChunks: 2`, messages 8 and 9,
+  `size_bytes` 4194304 + 1000 = 4195304 = `node.size`, whole-file `sha256`
+  matched.
+- **Resume across an interruption** — index 0 uploaded, then abandoned.
+  `complete` correctly refused with `{"missing":[1]}`; re-running `init` for
+  the same name adopted the same `nodeId` and reported
+  `receivedIndices: [0]`; index 1 then finished the file as `ready`.
+- **Round trip integrity** — 300 KB beginning with a PNG magic number came
+  back from `getFile` byte-identical, stored as
+  `mime_type: application/octet-stream`. This is the proof that
+  `disable_content_type_detection` prevents transcoding.
+- **Browser path** — the operator uploaded a real 105,715 B JPEG through the
+  antd UI with a genuine session. Independently re-downloaded from Telegram
+  and reassembled: per-chunk hash and whole-file `sha256` both match. This
+  covers the HTTP transport, session auth, and UI that the handler-level
+  checks bypass.
+- **Round robin** — `storage_channel.last_used_at` is stamped on each claim.
+
+**Not exercised: the 429 / `retry_after` path** (Task 10 Step 6). Only a
+handful of messages were sent, spaced by the time each 4 MiB upload takes, so
+Telegram never rate-limited us. That path has unit coverage on both sides
+(server returns `Retry-After`, client honours it) but has never run against a
+real 429.
+
+Final gate: 127 tests, `tsc` clean, `eslint` clean, `antd lint` 0 issues,
+`pnpm build` green with all three upload routes registered.
