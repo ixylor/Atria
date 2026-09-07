@@ -37,6 +37,11 @@ fun AppScreen(state: AppUiState, onSignIn: () -> Unit, onRetry: () -> Unit) {
                 Button(onClick = onSignIn) { Text("Continue with Telegram") }
             }
 
+            AppUiState.Connecting -> {
+                CircularProgressIndicator()
+                Text("Contacting v-drive…", style = MaterialTheme.typography.titleMedium)
+            }
+
             is AppUiState.AwaitingTelegram -> {
                 CircularProgressIndicator()
                 Text("Waiting for Telegram…", style = MaterialTheme.typography.titleMedium)

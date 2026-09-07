@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Debug builds talk to `next dev` over plain HTTP. This grants cleartext to
-  those hosts only, rather than setting usesCleartextTraffic="true", which
-  would grant it everywhere and ship in release if anyone forgot to strip it.
+  Debug builds may talk to a dev server over plain HTTP. This file lives in
+  src/debug, so it cannot reach a release APK at all — release keeps Android's
+  default, which denies cleartext outright.
+
+  The host list stays deliberately short. A phone on Wi-Fi cannot reach any of
+  these, and that is fine: a physical device should go through an HTTPS tunnel
+  (ngrok), which needs no exemption here at all. Enumerating a LAN address
+  instead would mean editing this file whenever DHCP moves the machine.
 -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">

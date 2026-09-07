@@ -20,6 +20,13 @@ sealed interface AppUiState {
 
     data class SignedOut(val notice: String? = null) : AppUiState
 
+    /**
+     * Sign-in tapped, `/telegram/start` in flight. Its own state because that
+     * call crosses the network: without it the button sits dead with no sign
+     * the tap registered, which reads as a broken app rather than a slow one.
+     */
+    data object Connecting : AppUiState
+
     /** The deep link has been opened; polling is running. */
     data class AwaitingTelegram(val deepLink: String) : AppUiState
 
@@ -64,6 +71,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         pollJob?.cancel()
         pollJob =
             viewModelScope.launch {
+                // Before the call, not after: `start()` is a network round trip.
+                _state.value = AppUiState.Connecting
                 val started = login.start()
                 if (started == null) {
                     _state.value = AppUiState.Unreachable(api.baseUrl)
