@@ -10,6 +10,7 @@ const entry = {
   size: 105_715,
   sha256: "6c3bf1c53d35357e99ff1f0869edfd5a494c937e471708a979678ff2d50523c2",
   updatedAt: "2026-09-07T04:01:16.505Z",
+  preview: null,
 }
 
 describe("FileTable server rendering", () => {
@@ -53,7 +54,7 @@ describe("FileTable download affordance", () => {
 
   // A folder has no bytes; offering the action would be a dead button.
   it("offers no download action for a folder", () => {
-    const folder = { ...entry, id: "f1", kind: "folder" as const, name: "photos", size: 0, sha256: null, mimeType: null }
+    const folder = { ...entry, id: "f1", kind: "folder" as const, name: "photos", size: 0, sha256: null, mimeType: null, preview: null }
 
     const html = renderToStaticMarkup(<FileTable entries={[folder]} />)
 
