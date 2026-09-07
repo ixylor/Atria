@@ -19,6 +19,8 @@ import `in`.binkgo.vdrive.media.MediaPermissions
 import `in`.binkgo.vdrive.ui.AppScreen
 import `in`.binkgo.vdrive.ui.AppUiState
 import `in`.binkgo.vdrive.ui.AppViewModel
+import `in`.binkgo.vdrive.ui.HomeShell
+import `in`.binkgo.vdrive.ui.ProfileScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryViewModel
 
@@ -77,14 +79,37 @@ class MainActivity : ComponentActivity() {
                         onSignIn = viewModel::signIn,
                         onRetry = viewModel::restore,
                         drive = {
-                            GalleryScreen(
-                                state = galleryState,
-                                onGrantPermission = {
-                                    permissionLauncher.launch(MediaPermissions.required())
+                            val drive = state as AppUiState.Drive
+                            HomeShell(
+                                uploadingCount = galleryState.uploadingCount,
+                                queuedCount = galleryState.queued,
+                                home = { padding ->
+                                    GalleryScreen(
+                                        state = galleryState,
+                                        onGrantPermission = {
+                                            permissionLauncher.launch(MediaPermissions.required())
+                                        },
+                                        onLoadMore = gallery::loadMore,
+                                        onBackUp = gallery::backUp,
+                                        onToggleSelection = gallery::toggleSelection,
+                                        onToggleDay = gallery::toggleDay,
+                                        onClearSelection = gallery::clearSelection,
+                                        onBackUpSelected = gallery::backUpSelected,
+                                        onOpen = gallery::open,
+                                        onCloseViewer = gallery::closeViewer,
+                                        padding = padding,
+                                    )
                                 },
-                                onLoadMore = gallery::loadMore,
-                                onBackUp = gallery::backUp,
-                                onBackUpAll = gallery::backUpAll,
+                                profile = { padding ->
+                                    ProfileScreen(
+                                        user = drive.user,
+                                        summary = drive.summary,
+                                        gallery = galleryState,
+                                        serverUrl = AppGraph.api(application).baseUrl,
+                                        onRetryFailed = gallery::retryFailed,
+                                        padding = padding,
+                                    )
+                                },
                             )
                         },
                     )

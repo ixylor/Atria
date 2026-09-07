@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import `in`.binkgo.vdrive.AppGraph
 import `in`.binkgo.vdrive.auth.LoginPoll
 import `in`.binkgo.vdrive.auth.SessionRepository
+import `in`.binkgo.vdrive.auth.SignedInUser
 import `in`.binkgo.vdrive.auth.TelegramLoginRepository
 import `in`.binkgo.vdrive.drive.ManifestRepository
 import `in`.binkgo.vdrive.drive.ManifestSummary
@@ -30,7 +31,7 @@ sealed interface AppUiState {
     /** The deep link has been opened; polling is running. */
     data class AwaitingTelegram(val deepLink: String) : AppUiState
 
-    data class Drive(val summary: ManifestSummary) : AppUiState
+    data class Drive(val summary: ManifestSummary, val user: SignedInUser? = null) : AppUiState
 
     data class Unreachable(val serverUrl: String) : AppUiState
 }
@@ -58,11 +59,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun restore() {
         viewModelScope.launch {
             _state.value = AppUiState.Loading
-            if (session.current() == null) {
-                _state.value = AppUiState.SignedOut()
-            } else {
-                loadDrive()
-            }
+            val user = session.current()
+            if (user == null) _state.value = AppUiState.SignedOut() else loadDrive(user)
         }
     }
 
@@ -106,10 +104,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = AppUiState.SignedOut("Could not open Telegram on this device.")
     }
 
-    private suspend fun loadDrive() {
+    /**
+     * [user] is passed in when the caller has just fetched it, so the common
+     * path does not ask the server who we are twice. After a fresh login there
+     * is nothing to pass, so it is looked up here.
+     */
+    private suspend fun loadDrive(user: SignedInUser? = null) {
+        val resolved = user ?: session.current()
         val summary = manifest.summary()
         _state.value =
             if (summary == null) AppUiState.Unreachable(api.baseUrl)
-            else AppUiState.Drive(summary)
+            else AppUiState.Drive(summary, resolved)
     }
 }

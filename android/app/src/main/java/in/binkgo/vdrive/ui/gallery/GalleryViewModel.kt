@@ -43,7 +43,28 @@ data class GalleryState(
     val index: BackupIndex? = null,
     val tiles: Map<Long, TileState> = emptyMap(),
     val queued: Int = 0,
+    /** Ids the user has picked. Non-empty means the grid is in selection mode. */
+    val selected: Set<Long> = emptySet(),
+    /** The item open in the single-item viewer, if any. */
+    val viewing: LocalMedia? = null,
 ) {
+    val selectionMode: Boolean
+        get() = selected.isNotEmpty()
+
+    /** Counts the profile tab reports, so it does not re-derive them itself. */
+    val uploadingCount: Int
+        get() = tiles.values.count { it is TileState.Uploading }
+
+    val failedCount: Int
+        get() = tiles.values.count { it is TileState.Failed }
+
+    val doneThisSessionCount: Int
+        get() = tiles.values.count { it is TileState.BackedUp }
+
+    /** Progress of whatever is currently going up, for the tab badge. */
+    val activeProgress: Float?
+        get() = tiles.values.filterIsInstance<TileState.Uploading>().firstOrNull()?.progress
+
     fun stateOf(media: LocalMedia): TileState =
         tiles[media.id]
             ?: if (index?.isBackedUp(media) == true) TileState.BackedUp else TileState.NotBackedUp
@@ -142,11 +163,63 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         drain()
     }
 
-    /** Queues every item the index does not already account for. */
-    fun backUpAll() {
-        _state.value.media.forEach { media ->
-            if (_state.value.stateOf(media) is TileState.NotBackedUp) backUp(media)
+    /** Re-queues everything that failed. Reached from the profile tab. */
+    fun retryFailed() {
+        val failedIds = _state.value.tiles.filterValues { it is TileState.Failed }.keys
+        _state.value.media.filter { it.id in failedIds }.forEach { backUp(it) }
+    }
+
+    // --- Selection -------------------------------------------------------
+
+    fun toggleSelection(media: LocalMedia) {
+        _state.update {
+            val next = if (media.id in it.selected) it.selected - media.id else it.selected + media.id
+            it.copy(selected = next)
         }
+    }
+
+    /**
+     * Selects or clears a whole day section.
+     *
+     * Toggling on what is *already* selected rather than blindly selecting:
+     * tapping a fully-selected day should clear it, which is what makes the
+     * section control feel like a checkbox instead of a one-way switch.
+     *
+     * Already-backed-up items are skipped — including them would let the header
+     * count promise work that the backup queue then declines to do.
+     */
+    fun toggleDay(day: List<LocalMedia>) {
+        val eligible =
+            day.filter { _state.value.stateOf(it) !is TileState.BackedUp }.map { it.id }.toSet()
+        if (eligible.isEmpty()) return
+
+        _state.update {
+            val allSelected = eligible.all { id -> id in it.selected }
+            it.copy(
+                selected = if (allSelected) it.selected - eligible else it.selected + eligible
+            )
+        }
+    }
+
+    fun clearSelection() {
+        _state.update { it.copy(selected = emptySet()) }
+    }
+
+    /** Queues every selected item, then leaves selection mode. */
+    fun backUpSelected() {
+        val chosen = _state.value.selected
+        _state.value.media.filter { it.id in chosen }.forEach { backUp(it) }
+        clearSelection()
+    }
+
+    // --- Viewer ----------------------------------------------------------
+
+    fun open(media: LocalMedia) {
+        _state.update { it.copy(viewing = media) }
+    }
+
+    fun closeViewer() {
+        _state.update { it.copy(viewing = null) }
     }
 
     private fun drain() {
