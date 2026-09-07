@@ -32,7 +32,6 @@
 - Commit messages end with:
   ```
   Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-  Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
   ```
 
 ---
@@ -304,7 +303,6 @@ Corrects the chunk.fileId comment: copyMessage returns a bare MessageId
 and cannot rebuild a file_id; forwardMessage returns the full Message.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -601,7 +599,6 @@ persistFileId is a callback so this module needs no knowledge of the
 chunk and preview tables.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -881,7 +878,10 @@ import { loadChunkPointer, persistChunkFileId } from "./repository"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-const NOT_FOUND = Response.json({ error: "not-found" }, { status: 404 })
+// A fresh Response per call, never a module-level constant: a Response body
+// is a single-use stream, so a shared instance serves the first 404 and then
+// throws "Body is unusable" on every one after it.
+const notFound = () => Response.json({ error: "not-found" }, { status: 404 })
 
 export async function GET(
   request: Request,
@@ -900,7 +900,7 @@ export async function GET(
   // A missing node, someone else's node, and a half-uploaded node all answer
   // the same way, so this endpoint cannot be used to probe for node ids.
   if (!pointer || pointer.ownerId !== session.user.id || pointer.nodeStatus !== "ready") {
-    return NOT_FOUND
+    return notFound()
   }
 
   try {
@@ -972,7 +972,6 @@ node, another owner's node, and a pending node all answer 404 so the
 endpoint cannot be used to probe for node ids.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -1261,7 +1260,6 @@ are the server's job. saveBlob is split out so the transport is testable
 without a DOM.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -1501,7 +1499,6 @@ Files above 100 MB ask first, because assembly happens in memory. Mounts
 antd's App provider so message and modal have a host.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -1667,7 +1664,6 @@ nodeId is unique so the upload route can upsert and a retried preview
 costs nothing.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -2054,7 +2050,6 @@ failing. Refuses folders and pending nodes: a preview decorates a
 finished file.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -2314,7 +2309,6 @@ reader as the chunk route. Cached privately for an hour: the bytes never
 change, but they belong to one owner and must never enter a shared cache.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -2757,7 +2751,6 @@ it died. Error copy moves to lib/upload/messages.ts so the tray and the
 drop panel cannot describe the same failure differently.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -3035,7 +3028,6 @@ Kind dispatch and dimension fitting are pure and tested; the canvas work
 cannot be, since Vitest runs environment "node" here with no canvas.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -3563,7 +3555,6 @@ upload-panel.tsx is now a dropzone; the tray owns progress and errors
 because it outlives any one page.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -3764,7 +3755,6 @@ identically: not media, undecodable media, and files uploaded before
 previews existed.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -4144,7 +4134,6 @@ download action rather than filtered out — a file you just uploaded should
 never be simply missing.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -4318,7 +4307,6 @@ columns are visible. View choice is local state; persisting it is a
 preferences feature, not this slice.
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```
@@ -4362,7 +4350,6 @@ git commit -m "$(cat <<'EOF'
 Record verification for the previews and downloads slice
 
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01HnoXvizaek3NKXoa2afmKf
 EOF
 )"
 ```

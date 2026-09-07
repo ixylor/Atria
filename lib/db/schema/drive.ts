@@ -72,9 +72,9 @@ export const storageChannel = pgTable("storage_channel", {
 
 /**
  * One Telegram message per chunk. `chatId` + `messageId` is the *durable*
- * pointer: `fileId` expires from Telegram's cache and is rebuilt with
- * `copyMessage`, so it is nullable and must never be the only way back to the
- * bytes. `sha256` is per-chunk so a download can verify each piece
+ * pointer: a `getFile` download link expires after about an hour (the fix is
+ * another `getFile`), and `fileId` itself can stop being recognised, so it is
+ * nullable and must never be the only way back to the bytes. `sha256` is per-chunk so a download can verify each piece
  * independently rather than only the whole file.
  *
  * The column is `chunk_index` rather than `index` so no reader has to wonder
@@ -92,7 +92,8 @@ export const chunk = pgTable(
     chatId: text("chat_id").notNull(),
     messageId: bigint("message_id", { mode: "number" }).notNull(),
     fileUniqueId: text("file_unique_id").notNull(),
-    // Cache only — rebuildable via copyMessage, which returns a fresh file_id.
+    // Cache only. Rebuildable via forwardMessage — *not* copyMessage, which
+    // returns a bare MessageId and so never reveals a file_id.
     fileId: text("file_id"),
     sha256: text("sha256").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -118,5 +119,37 @@ export const uploadSession = pgTable("upload_session", {
     .notNull()
     .default("active"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+})
+
+/**
+ * One small JPEG per node, rendered in the browser at upload time and stored
+ * as a single Telegram message.
+ *
+ * A side table rather than columns on `node`: `node` describes the tree, and
+ * six nullable columns for a 1:1 concern would leave no room for a second
+ * preview size later. Deliberately not a `chunk` row with a sentinel index —
+ * `/api/upload/complete` asserts that indices 0..n-1 are all present and
+ * `/api/upload/init` reports received indices from the same table, so a
+ * sentinel would corrupt both.
+ *
+ * `nodeId` is unique, which is what lets the upload route upsert and makes a
+ * retried preview free rather than a duplicate.
+ */
+export const preview = pgTable("preview", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  nodeId: uuid("node_id")
+    .notNull()
+    .unique()
+    .references(() => node.id, { onDelete: "cascade" }),
+  chatId: text("chat_id").notNull(),
+  messageId: bigint("message_id", { mode: "number" }).notNull(),
+  fileUniqueId: text("file_unique_id").notNull(),
+  // Cache only. Rebuildable via forwardMessage, exactly as for a chunk.
+  fileId: text("file_id"),
+  sizeBytes: integer("size_bytes").notNull(),
+  // Stored so the grid can reserve the right box before the image arrives.
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 })

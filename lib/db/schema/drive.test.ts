@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { getTableConfig } from "drizzle-orm/pg-core"
-import { chunk, node, storageChannel, uploadSession } from "./drive"
+import { chunk, node, preview, storageChannel, uploadSession } from "./drive"
 
 describe("node table", () => {
   const config = getTableConfig(node)
@@ -115,5 +115,37 @@ describe("upload_session table", () => {
   it("starts active", () => {
     const status = config.columns.find((c) => c.name === "status")
     expect(status?.default).toBe("active")
+  })
+})
+
+describe("preview table", () => {
+  const config = getTableConfig(preview)
+
+  it("keeps the durable pointer and treats file_id as a cache", () => {
+    const chatId = config.columns.find((c) => c.name === "chat_id")
+    const messageId = config.columns.find((c) => c.name === "message_id")
+    const fileUniqueId = config.columns.find((c) => c.name === "file_unique_id")
+    const fileId = config.columns.find((c) => c.name === "file_id")
+    expect(chatId?.notNull).toBe(true)
+    expect(messageId?.notNull).toBe(true)
+    expect(fileUniqueId?.notNull).toBe(true)
+    // Rebuildable, so it must never be the only way back to the bytes.
+    expect(fileId?.notNull).toBe(false)
+  })
+
+  /**
+   * One preview per node is what makes the upload route an upsert rather than
+   * a source of duplicate rows on retry.
+   */
+  it("allows exactly one preview per node", () => {
+    const nodeId = config.columns.find((c) => c.name === "node_id")
+    expect(nodeId?.isUnique).toBe(true)
+  })
+
+  it("records the dimensions the grid needs to reserve space", () => {
+    const width = config.columns.find((c) => c.name === "width")
+    const height = config.columns.find((c) => c.name === "height")
+    expect(width?.notNull).toBe(true)
+    expect(height?.notNull).toBe(true)
   })
 })

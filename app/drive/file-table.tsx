@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react"
 import { Table, Typography, type TableProps } from "antd"
 import type { DriveEntry } from "@/lib/drive/list"
 import { formatBytes, formatUtcStamp } from "@/lib/format"
+import { DownloadButton } from "./download-button"
 
 // Nothing to subscribe to — the two snapshots are the whole point, so the
 // store never changes and the unsubscribe is a no-op.
@@ -79,6 +80,14 @@ const columns: TableProps<DriveEntry>["columns"] = [
       ) : (
         "—"
       ),
+  },
+  {
+    title: "",
+    key: "actions",
+    align: "right",
+    // A folder has no bytes of its own, so it gets no action rather than a
+    // button that cannot work.
+    render: (_: unknown, entry) => (entry.kind === "file" ? <DownloadButton entry={entry} /> : null),
   },
 ]
 

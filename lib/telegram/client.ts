@@ -92,6 +92,63 @@ export async function sendDocument(args: {
   )
 }
 
+export type TelegramFile = {
+  file_id: string
+  file_unique_id: string
+  file_size?: number
+  /**
+   * Only present when `getFile` prepared the file. Never persisted: the link
+   * built from it is guaranteed valid for only about an hour, and the
+   * documented recovery is another `getFile` — so a stored path is a stale
+   * path waiting to be debugged.
+   */
+  file_path?: string
+}
+
+export function getFile(fileId: string) {
+  return callTelegram<TelegramFile>("getFile", { file_id: fileId })
+}
+
+/**
+ * Reads the bytes behind a `file_path`. Separate from `callTelegram` because
+ * this endpoint answers with raw bytes rather than a JSON envelope.
+ */
+export async function downloadFileBytes(filePath: string): Promise<ArrayBuffer> {
+  const response = await fetch(`${API_ROOT}/file/bot${env.TELEGRAM_BOT_TOKEN}/${filePath}`, {
+    cache: "no-store",
+  })
+  if (!response.ok) {
+    // Neither the URL nor the path may appear here: the URL embeds the bot
+    // token, and errors end up in logs.
+    throw new Error(`Telegram file download failed: HTTP ${response.status}`)
+  }
+  return response.arrayBuffer()
+}
+
+/**
+ * Re-sends a stored message to obtain a fresh `file_id`.
+ *
+ * `copyMessage` is the wrong call despite being the intuitive one: it returns
+ * a bare `MessageId`, so it never reveals a `file_id`. `forwardMessage`
+ * returns the full `Message`, which is the only reason this exists.
+ */
+export function forwardMessage(args: {
+  chatId: string
+  fromChatId: string
+  messageId: number
+}) {
+  return callTelegram<TelegramDocumentMessage>("forwardMessage", {
+    chat_id: args.chatId,
+    from_chat_id: args.fromChatId,
+    message_id: args.messageId,
+    disable_notification: true,
+  })
+}
+
+export function deleteMessage(chatId: string, messageId: number) {
+  return callTelegram<boolean>("deleteMessage", { chat_id: chatId, message_id: messageId })
+}
+
 export function sendMessage(chatId: string | number, text: string) {
   return callTelegram<{ message_id: number }>("sendMessage", { chat_id: chatId, text })
 }
