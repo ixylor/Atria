@@ -42,10 +42,38 @@ async function callTelegram(method, payload) {
   return envelope.result
 }
 
+/**
+ * Reports what Telegram currently believes about the webhook. This is the
+ * first thing to check when deliveries stop — on ngrok's free tier the tunnel
+ * URL changes every restart while Telegram keeps posting to the old one.
+ */
+async function showInfo() {
+  required("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN)
+  const info = await callTelegram("getWebhookInfo")
+  console.log(`url:                  ${info.url || "(none registered)"}`)
+  console.log(`pending updates:      ${info.pending_update_count ?? 0}`)
+  console.log(`custom secret token:  ${info.has_custom_certificate ? "cert" : "yes (not readable)"}`)
+  if (info.last_error_message) {
+    const when = info.last_error_date ? new Date(info.last_error_date * 1000).toISOString() : "unknown"
+    console.log(`last error:           ${info.last_error_message} (at ${when})`)
+  } else {
+    console.log("last error:           none")
+  }
+}
+
 async function main() {
   const publicUrl = process.argv[2]
+
+  if (publicUrl === "--info") {
+    await showInfo()
+    return
+  }
+
   if (!publicUrl) {
-    throw new Error("Usage: pnpm telegram:setup https://your-tunnel-or-domain")
+    throw new Error(
+      "Usage: pnpm telegram:setup https://your-tunnel-or-domain\n" +
+        "       pnpm telegram:info    (show the currently registered webhook)",
+    )
   }
 
   required("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN)
@@ -79,7 +107,19 @@ async function main() {
     return
   }
 
-  const chat = await callTelegram("getChat", { chat_id: TELEGRAM_STORAGE_CHAT_ID })
+  // Not fatal: the storage channel is only needed once uploads exist, and the
+  // webhook above is already registered. Aborting here would leave the useful
+  // half of the job done but the command reporting failure.
+  let chat
+  try {
+    chat = await callTelegram("getChat", { chat_id: TELEGRAM_STORAGE_CHAT_ID })
+  } catch (error) {
+    console.warn(`\nWARNING: storage chat ${TELEGRAM_STORAGE_CHAT_ID} is unreachable — ${error.message}`)
+    console.warn("The bot must be an admin of that chat. Private channel ids look like -100xxxxxxxxxx.")
+    console.warn("Not required until uploads are implemented; the webhook above is registered.\n")
+    return
+  }
+
   const sql = neon(required("DATABASE_URL", DATABASE_URL))
   await sql`
     insert into storage_channel (chat_id, title)

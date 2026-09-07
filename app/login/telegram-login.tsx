@@ -28,8 +28,12 @@ export function TelegramLogin() {
   const begin = useCallback(async () => {
     setPhase("waiting")
     try {
+      // The empty body matters: it makes the client send
+      // `content-type: application/json`, which Better Auth requires on every
+      // POST. Omitting it sends no content-type and the request 415s.
       const started = await authClient.$fetch<{ nonce: string; url: string }>("/telegram/start", {
         method: "POST",
+        body: {},
       })
       const data = started.data
       if (!data) throw new Error("telegram/start returned no data")

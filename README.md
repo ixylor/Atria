@@ -43,17 +43,29 @@ Telegram only delivers webhooks to a public HTTPS URL, so local development
 needs a tunnel:
 
 ```bash
-pnpm dev                                    # terminal 1
-npx untun@latest tunnel http://localhost:3000   # terminal 2
-pnpm telegram:setup https://<tunnel-host>   # terminal 3
+pnpm dev                                     # terminal 1
+ngrok http 3000                              # terminal 2
+pnpm telegram:setup https://<id>.ngrok-free.app   # terminal 3
 ```
 
 The setup script verifies the token matches `TELEGRAM_BOT_USERNAME`,
 registers the webhook with the secret token, confirms it stuck via
 `getWebhookInfo`, and seeds `storage_channel`.
 
-Then open the tunnel URL, click **Continue with Telegram**, and tap **Start**
-in the bot.
+**Keep using `http://localhost:3000` in your browser** — only Telegram needs
+the tunnel. The login flow is inbound-only over the public URL: the browser
+polls `localhost`, the deep link goes out to `t.me`, and the tunnel carries
+nothing but Telegram's webhook POST. Browsing through the tunnel instead
+would mismatch `BETTER_AUTH_URL` (breaking cookies and origin checks) and,
+on ngrok's free tier, hit the browser interstitial.
+
+So: open `http://localhost:3000`, click **Continue with Telegram**, and tap
+**Start** in the bot.
+
+On ngrok's free tier the URL changes every restart, and Telegram keeps
+posting to the old one. Re-run `pnpm telegram:setup <new-url>` after each
+restart — or use a reserved domain (`ngrok http --url=<your>.ngrok-free.app 3000`)
+and register it once.
 
 ## Commands
 

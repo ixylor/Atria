@@ -184,3 +184,36 @@ describe("telegram/status", () => {
     expect(JSON.stringify(result)).not.toContain("42")
   })
 })
+
+describe("telegram/start over real HTTP", () => {
+  // auth.api.* bypasses HTTP entirely, which is how the original 415 got
+  // through code review and the test suite. These go through auth.handler so
+  // the transport is exercised the way the browser exercises it.
+  it("serves a POST carrying an empty JSON body — the shape the client sends", async () => {
+    const auth = makeAuth()
+
+    const response = await auth.handler(
+      new Request("http://localhost:3000/api/auth/telegram/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+    )
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { nonce: string; url: string }
+    expect(body.url).toBe(`https://t.me/vdrive_test_bot?start=${body.nonce}`)
+  })
+
+  it("serves a GET status request over HTTP", async () => {
+    const auth = makeAuth()
+    const { nonce } = await auth.api.telegramStart({ body: {} })
+
+    const response = await auth.handler(
+      new Request(`http://localhost:3000/api/auth/telegram/status?nonce=${nonce}`),
+    )
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({ status: "pending" })
+  })
+})

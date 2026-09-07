@@ -36,6 +36,11 @@ export function telegramLogin(options: TelegramLoginOptions) {
     endpoints: {
       telegramStart: createAuthEndpoint(
         "/telegram/start",
+        // Takes no input, but callers must still send `content-type:
+        // application/json` (with `{}` is fine). Better Auth enforces a JSON
+        // media type on every POST as CSRF hardening — it stops the request
+        // qualifying as a "simple" cross-origin request — and returns 415
+        // otherwise, whether or not a body schema is declared here.
         { method: "POST", body: z.object({}).optional() },
         async (ctx) => {
           const nonce = mintNonce()
