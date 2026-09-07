@@ -1,0 +1,106 @@
+package `in`.binkgo.vdrive.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import `in`.binkgo.vdrive.AppGraph
+import `in`.binkgo.vdrive.auth.LoginPoll
+import `in`.binkgo.vdrive.auth.SessionRepository
+import `in`.binkgo.vdrive.auth.TelegramLoginRepository
+import `in`.binkgo.vdrive.drive.ManifestRepository
+import `in`.binkgo.vdrive.drive.ManifestSummary
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+sealed interface AppUiState {
+    data object Loading : AppUiState
+
+    data class SignedOut(val notice: String? = null) : AppUiState
+
+    /** The deep link has been opened; polling is running. */
+    data class AwaitingTelegram(val deepLink: String) : AppUiState
+
+    data class Drive(val summary: ManifestSummary) : AppUiState
+
+    data class Unreachable(val serverUrl: String) : AppUiState
+}
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val api = AppGraph.api(application)
+    private val session = SessionRepository(api)
+    private val login = TelegramLoginRepository(api)
+    private val manifest = ManifestRepository(api)
+
+    private val _state = MutableStateFlow<AppUiState>(AppUiState.Loading)
+    val state: StateFlow<AppUiState> = _state.asStateFlow()
+
+    /** Set when the deep link should be opened; the screen consumes and clears it. */
+    private val _openLink = MutableStateFlow<String?>(null)
+    val openLink: StateFlow<String?> = _openLink.asStateFlow()
+
+    private var pollJob: Job? = null
+
+    init {
+        restore()
+    }
+
+    /** Decides the start destination. Also the Retry action. */
+    fun restore() {
+        viewModelScope.launch {
+            _state.value = AppUiState.Loading
+            if (session.current() == null) {
+                _state.value = AppUiState.SignedOut()
+            } else {
+                loadDrive()
+            }
+        }
+    }
+
+    fun signIn() {
+        // Tapping twice must not leave two pollers racing over two nonces.
+        pollJob?.cancel()
+        pollJob =
+            viewModelScope.launch {
+                val started = login.start()
+                if (started == null) {
+                    _state.value = AppUiState.Unreachable(api.baseUrl)
+                    return@launch
+                }
+
+                _state.value = AppUiState.AwaitingTelegram(started.url)
+                _openLink.value = started.url
+
+                login.poll(started.nonce).collect { poll ->
+                    when (poll) {
+                        LoginPoll.Ok -> loadDrive()
+                        LoginPoll.Expired ->
+                            _state.value = AppUiState.SignedOut("That link expired. Try again.")
+                        // Pending and Failed both mean "keep waiting": a
+                        // transient 500 must not throw the user back to the
+                        // sign-in button mid-login.
+                        LoginPoll.Pending,
+                        is LoginPoll.Failed -> Unit
+                    }
+                }
+            }
+    }
+
+    fun linkOpened() {
+        _openLink.value = null
+    }
+
+    fun linkCouldNotOpen() {
+        pollJob?.cancel()
+        _state.value = AppUiState.SignedOut("Could not open Telegram on this device.")
+    }
+
+    private suspend fun loadDrive() {
+        val summary = manifest.summary()
+        _state.value =
+            if (summary == null) AppUiState.Unreachable(api.baseUrl)
+            else AppUiState.Drive(summary)
+    }
+}

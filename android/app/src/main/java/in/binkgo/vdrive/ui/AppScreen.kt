@@ -1,0 +1,66 @@
+package `in`.binkgo.vdrive.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+/**
+ * One screen for every state. Slice 2 replaces the [AppUiState.Drive] branch
+ * with the gallery; the rest is the shell it lives in.
+ */
+@Composable
+fun AppScreen(state: AppUiState, onSignIn: () -> Unit, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        when (state) {
+            AppUiState.Loading -> CircularProgressIndicator()
+
+            is AppUiState.SignedOut -> {
+                Text("v-drive", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    "We use Telegram to identify you. No password, no email.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                state.notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Button(onClick = onSignIn) { Text("Continue with Telegram") }
+            }
+
+            is AppUiState.AwaitingTelegram -> {
+                CircularProgressIndicator()
+                Text("Waiting for Telegram…", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Tap Start in the chat that just opened.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+
+            is AppUiState.Drive -> {
+                Text("Signed in", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    "${state.summary.fileCount} files · ${state.summary.totalBytes} bytes",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+
+            // The URL is shown because a wrong -Pvdrive.serverUrl is the most
+            // likely cause and is invisible from inside the app otherwise.
+            is AppUiState.Unreachable -> {
+                Text("Can't reach v-drive", style = MaterialTheme.typography.headlineSmall)
+                Text(state.serverUrl, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = onRetry) { Text("Retry") }
+            }
+        }
+    }
+}
