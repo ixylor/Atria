@@ -52,14 +52,28 @@ Checked in this repo and in the installed docs, not from memory:
 - `listChildren` is the only query the drive UI reads
   (`lib/drive/list.ts:21`).
 
-**Open question, to resolve before building the refresh path:** the
-`chunk.fileId` comment says an expired `file_id` is rebuilt with
-`copyMessage`. `copyMessage` is believed to return only a `message_id`,
-which would not yield a fresh `file_id`; `forwardMessage` returns a
-full `Message` and would. Verify against the Bot API reference during
-implementation and correct the schema comment if it is wrong. This is a
-cold path — a bot's `file_id` for its own channel is long-lived — so it
-must not block the rest of the slice.
+**Resolved (was an open question).** Verified against the Bot API
+method schema:
+
+- `copyMessage` returns **`MessageId`**, not `Message` — so it cannot
+  yield a fresh `file_id`. `forwardMessage` returns the full
+  **`Message`** and can. The `chunk.fileId` comment in
+  `lib/db/schema/drive.ts` is wrong and this slice corrects it.
+- More importantly, **`file_id` is not the thing that expires.** It is
+  the download link: *"It is guaranteed that the link will be valid for
+  at least 1 hour. When the link expires, a new one can be requested by
+  calling getFile again."* So `file_path` is never persisted, and the
+  documented recovery for the common case is simply another `getFile` —
+  no message forwarding at all.
+- `getFile` caps downloads at **20 MB**, comfortably above both a 4 MiB
+  chunk and a 100 KB preview.
+
+The forward-based refresh therefore survives only as the cold fallback
+for a `file_id` Telegram no longer recognizes: `forwardMessage` the
+durable `(chat_id, message_id)` into the same storage chat, read the
+fresh `file_id` off the returned `Message`, persist it, delete the
+forwarded copy, and retry once. This is why `(chat_id, message_id)`
+must stay the durable pointer.
 
 ## Data model
 
@@ -165,10 +179,19 @@ is inherited from the parent spec and is not negotiable.
 ### `lib/telegram/fetch-bytes.ts`
 
 The one place bytes come out of Telegram, shared by both GET routes:
-`getFile` with the cached `file_id`, download from the returned
-`file_path`, return an `ArrayBuffer`. On a "file not found" / expired
-response, refresh the `file_id` (see the open question above), persist
-the new value, and retry exactly once. Never log the file URL.
+`getFile` with the stored `file_id`, download from the returned
+`file_path`, return an `ArrayBuffer`. `file_path` is never persisted —
+the link expires after about an hour and the documented recovery is
+another `getFile`, so caching it would only add a stale path to debug.
+
+If `getFile` itself rejects the `file_id`, fall back to the durable
+pointer exactly once: `forwardMessage` `(chat_id, message_id)` into the
+same chat, take the fresh `file_id` off the returned `Message`, persist
+it, `deleteMessage` the forwarded copy, and retry. The caller supplies
+a `persistFileId` callback so this module stays free of table
+knowledge — `chunk` and `preview` both use it.
+
+Never log the download URL: it embeds the bot token.
 
 ## Background upload manager
 
@@ -291,7 +314,8 @@ deferred them.
 | `GET .../preview` 404 | Broken-image state on the tile only. |
 | Chunk SHA-256 mismatch (server) | 502 with a `chunk-corrupt` code. |
 | Whole-file SHA-256 mismatch after reassembly | Discard the Blob, report a corrupt download rather than saving bad bytes. |
-| `getFile` says the file is gone | One `file_id` refresh and retry, then a 502. |
+| `getFile` rejects the `file_id` | One forward-based refresh and retry, then a 502. |
+| Download link expired mid-request | Not a special case — `file_path` is fetched fresh on every request. |
 | No active storage channel | Existing 503 path, unchanged. |
 | Upload canceled mid-file | Item marked `canceled`; stored chunks remain and resume on re-drop. |
 
@@ -310,11 +334,22 @@ Vitest is already configured and every route in the upload slice has a
   and that no log line contains the bot token.
 - Queue reducer tests — status transitions, cancel, retry, and that the
   refresh is debounced to one call for a multi-file batch.
-- `preview.ts` — `null` for a text file, `null` on a decode error, and
-  a real image encoded under 100 KB. Thin and integration-shaped rather
-  than a mocked-canvas fiction.
+- `preview.ts` — the pure parts only: `previewKindFor(mimeType)` and
+  `fitWithin(width, height, max)`.
 - `media-grid.test.tsx` — tile kind selection from `preview` and
-  `kind`.
+  `kind`, via `renderToStaticMarkup`.
+
+**Constraint on the last two, worth stating plainly:** Vitest here runs
+`environment: "node"` with no jsdom, and component tests render through
+`renderToStaticMarkup` (`app/drive/file-table.test.tsx`). There is no
+`HTMLCanvasElement`, no `createImageBitmap`, and no click simulation.
+So canvas encoding and tray interaction are **verified manually in the
+browser**, not unit-tested; mocking a canvas would assert only that the
+mock was called. The compensating design choice is to push every
+decision that *can* be pure into a pure function — kind dispatch,
+dimension fitting, the queue reducer — and leave the untestable layer
+as thin glue. Adding jsdom is a deliberate, separate decision, not
+something this slice should smuggle in.
 
 ## Build order
 
