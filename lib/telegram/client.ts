@@ -27,25 +27,69 @@ export class TelegramError extends Error {
   }
 }
 
+function telegramUrl(method: string): string {
+  return `${API_ROOT}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`
+}
+
+function unwrapEnvelope<T>(method: string, envelope: TelegramEnvelope<T>): T {
+  if (!envelope.ok || envelope.result === undefined) {
+    throw new TelegramError(method, envelope)
+  }
+  return envelope.result
+}
+
 /**
- * The single choke point for every Telegram call, so rate-limit handling and
- * token hygiene live in exactly one place.
+ * The single choke point for every JSON Telegram call, so rate-limit handling
+ * and token hygiene live in exactly one place.
  */
 export async function callTelegram<T>(method: string, payload?: unknown): Promise<T> {
-  const response = await fetch(`${API_ROOT}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+  const response = await fetch(telegramUrl(method), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload ?? {}),
     cache: "no-store",
   })
 
-  const envelope = (await response.json()) as TelegramEnvelope<T>
+  return unwrapEnvelope(method, (await response.json()) as TelegramEnvelope<T>)
+}
 
-  if (!envelope.ok || envelope.result === undefined) {
-    throw new TelegramError(method, envelope)
-  }
+export type TelegramDocumentMessage = {
+  message_id: number
+  document: { file_id: string; file_unique_id: string; file_size?: number }
+}
 
-  return envelope.result
+/**
+ * Uploads one chunk as an opaque document. Multipart rather than JSON, which
+ * is why this cannot go through `callTelegram`: `fetch` must be left to
+ * generate the multipart boundary itself, so no content-type header is set
+ * here.
+ */
+export async function sendDocument(args: {
+  chatId: string
+  filename: string
+  bytes: ArrayBuffer
+  caption?: string
+}): Promise<TelegramDocumentMessage> {
+  const form = new FormData()
+  form.set("chat_id", args.chatId)
+  // The storage channel is a database, not a feed — never ping the operator.
+  form.set("disable_notification", "true")
+  // Chunks are slices of arbitrary bytes. Letting Telegram detect a type
+  // invites it to transcode them, which would corrupt the file.
+  form.set("disable_content_type_detection", "true")
+  if (args.caption) form.set("caption", args.caption)
+  form.set("document", new Blob([args.bytes], { type: "application/octet-stream" }), args.filename)
+
+  const response = await fetch(telegramUrl("sendDocument"), {
+    method: "POST",
+    body: form,
+    cache: "no-store",
+  })
+
+  return unwrapEnvelope(
+    "sendDocument",
+    (await response.json()) as TelegramEnvelope<TelegramDocumentMessage>,
+  )
 }
 
 export function sendMessage(chatId: string | number, text: string) {

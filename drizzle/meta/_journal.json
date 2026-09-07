@@ -15,6 +15,13 @@
       "when": 1788748653047,
       "tag": "0001_flawless_slapstick",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1788752139126,
+      "tag": "0002_gray_master_chief",
+      "breakpoints": true
     }
   ]
 }

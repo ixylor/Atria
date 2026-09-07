@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { getTableConfig } from "drizzle-orm/pg-core"
-import { node, storageChannel } from "./drive"
+import { chunk, node, storageChannel, uploadSession } from "./drive"
 
 describe("node table", () => {
   const config = getTableConfig(node)
@@ -48,5 +48,72 @@ describe("storage_channel table", () => {
     expect(config.name).toBe("storage_channel")
     const names = config.columns.map((c) => c.name).sort()
     expect(names).toEqual(["chat_id", "created_at", "id", "is_active", "last_used_at", "title"].sort())
+  })
+})
+
+describe("chunk table", () => {
+  const config = getTableConfig(chunk)
+
+  it("stores the durable pointer plus the rebuildable file_id cache", () => {
+    const names = config.columns.map((c) => c.name).sort()
+    expect(names).toEqual(
+      [
+        "chat_id",
+        "chunk_index",
+        "created_at",
+        "file_id",
+        "file_unique_id",
+        "id",
+        "message_id",
+        "node_id",
+        "sha256",
+        "size_bytes",
+      ].sort(),
+    )
+  })
+
+  it("requires chat_id and message_id, because that pair is the only durable pointer", () => {
+    const chatId = config.columns.find((c) => c.name === "chat_id")
+    const messageId = config.columns.find((c) => c.name === "message_id")
+    expect(chatId?.notNull).toBe(true)
+    expect(messageId?.notNull).toBe(true)
+  })
+
+  it("leaves file_id nullable, since it is a cache Telegram may invalidate", () => {
+    expect(config.columns.find((c) => c.name === "file_id")?.notNull).toBe(false)
+  })
+
+  it("forbids two rows for the same chunk of the same node", () => {
+    const unique = config.indexes.find((i) => i.config.name === "chunk_node_index")
+    expect(unique?.config.unique).toBe(true)
+    expect(unique?.config.columns.map((c) => (c as { name: string }).name)).toEqual([
+      "node_id",
+      "chunk_index",
+    ])
+  })
+})
+
+describe("upload_session table", () => {
+  const config = getTableConfig(uploadSession)
+
+  it("tracks only what resume needs, since received indices come from chunk rows", () => {
+    const names = config.columns.map((c) => c.name).sort()
+    expect(names).toEqual(
+      [
+        "chunk_size",
+        "created_at",
+        "expires_at",
+        "id",
+        "node_id",
+        "owner_id",
+        "status",
+        "total_chunks",
+      ].sort(),
+    )
+  })
+
+  it("starts active", () => {
+    const status = config.columns.find((c) => c.name === "status")
+    expect(status?.default).toBe("active")
   })
 })
