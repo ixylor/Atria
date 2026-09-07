@@ -2927,3 +2927,45 @@ Named explicitly so no task quietly grows to include them:
   inert bytes in the channel. Harmless under the spec's invariant, but a
   cleanup job is real work that belongs in its own slice.
 - **Client-side encryption.** `node.encryption` stays null.
+
+---
+
+## Verified (2026-09-07)
+
+**Tasks 1–9 complete.** 127 tests pass, `tsc --noEmit` clean, `eslint` clean,
+`antd lint ./app` clean (0 issues), `pnpm build` succeeds with
+`/api/upload/init`, `/api/upload/chunk`, and `/api/upload/complete` all
+registered.
+
+Beyond the unit tests, two throwaway scaffolds ran real SQL against Neon,
+because every route test mocks its repository and so no query in them had
+ever executed:
+
+- **Round-robin picker** (Task 4 Step 5): the generated statement is
+  `update "storage_channel" set "last_used_at" = $1 where "id" = ((select
+  "id" ... order by "last_used_at" asc nulls first limit $3)) returning
+  "chat_id"`. Postgres accepts it; it returns no rows today because
+  `storage_channel` is unseeded.
+- **Protocol against Neon**: `init` created a real pending node plus session
+  and derived `totalChunks: 2` for a 4 MiB + 7 byte file; a second `init` for
+  the same name adopted that node rather than colliding on the unique index;
+  `listChildren` correctly omitted the pending node; `complete` reported
+  `{"error":"missing-chunks","missing":[0,1]}`. All rows cleaned up
+  afterwards (verified: 0 leftover nodes, sessions, chunk rows).
+
+**One defect found and fixed by that pass:** `pickStorageChannel` was called
+outside the chunk handler's `try`, so a missing storage channel escaped as an
+unhandled 500 instead of a status the client's retry logic can read. Now a
+503 with `storage-unavailable`, plus a regression test.
+
+### Still blocked — Task 10 Steps 1, 3, 4, 5, 6
+
+Every step that needs bytes to actually reach Telegram is unverified. It
+requires a private channel with the bot as admin and a `-100…` id; the
+configured `TELEGRAM_STORAGE_CHAT_ID=-4428198117` is a basic-group id that
+returns "chat not found". See the Prerequisite section.
+
+Specifically **not** yet proven end to end: `sendDocument` against the live
+Bot API, the durable `(chatId, messageId)` pointer round-tripping, whole-file
+`sha256sum` agreement, resume across a real interruption, and the 429 /
+`retry_after` path.
