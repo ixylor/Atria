@@ -15,7 +15,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import android.widget.Toast
+import `in`.binkgo.vdrive.media.LocalMedia
 import `in`.binkgo.vdrive.media.MediaPermissions
+import `in`.binkgo.vdrive.ui.gallery.MediaViewer
 import `in`.binkgo.vdrive.ui.AppScreen
 import `in`.binkgo.vdrive.ui.AppUiState
 import `in`.binkgo.vdrive.ui.AppViewModel
@@ -80,7 +83,22 @@ class MainActivity : ComponentActivity() {
                         onRetry = viewModel::restore,
                         drive = {
                             val drive = state as AppUiState.Drive
-                            HomeShell(
+
+                            val viewing = galleryState.viewing
+                            // Replaces the shell rather than layering over it,
+                            // so the tab bar is genuinely gone: this is a
+                            // focused view of one item, and tabs offering to go
+                            // elsewhere compete with it.
+                            if (viewing != null) {
+                                MediaViewer(
+                                    media = viewing,
+                                    tile = galleryState.stateOf(viewing),
+                                    onBackUp = { gallery.backUp(viewing) },
+                                    onPlay = { playWithSystemPlayer(viewing) },
+                                    onClose = gallery::closeViewer,
+                                )
+                            } else {
+                                HomeShell(
                                 uploadingCount = galleryState.uploadingCount,
                                 queuedCount = galleryState.queued,
                                 home = { padding ->
@@ -96,25 +114,51 @@ class MainActivity : ComponentActivity() {
                                         onClearSelection = gallery::clearSelection,
                                         onBackUpSelected = gallery::backUpSelected,
                                         onOpen = gallery::open,
-                                        onCloseViewer = gallery::closeViewer,
                                         padding = padding,
                                     )
-                                },
-                                profile = { padding ->
-                                    ProfileScreen(
-                                        user = drive.user,
-                                        summary = drive.summary,
-                                        gallery = galleryState,
-                                        serverUrl = AppGraph.api(application).baseUrl,
-                                        onRetryFailed = gallery::retryFailed,
-                                        padding = padding,
-                                    )
-                                },
-                            )
+                                    },
+                                    profile = { padding ->
+                                        ProfileScreen(
+                                            user = drive.user,
+                                            summary = drive.summary,
+                                            gallery = galleryState,
+                                            serverUrl = AppGraph.api(application).baseUrl,
+                                            onRetryFailed = gallery::retryFailed,
+                                            padding = padding,
+                                        )
+                                    },
+                                )
+                            }
                         },
                     )
                 }
             }
         }
+    }
+}
+
+/**
+ * Plays a video in whatever player the user already has.
+ *
+ * Handing the content URI to `ACTION_VIEW` rather than embedding a player: the
+ * system player already handles every codec the device can decode, remembers
+ * the user's choice, and gives them the scrubbing and speed controls they
+ * expect. An in-app player would mean a media library and a lot of surface
+ * area for something the platform does well.
+ *
+ * `FLAG_GRANT_READ_URI_PERMISSION` is what makes it work at all — without it
+ * the receiving app gets a URI it has no right to read, and opens on a black
+ * screen.
+ */
+private fun ComponentActivity.playWithSystemPlayer(media: LocalMedia) {
+    val intent =
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(media.uri, media.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "No video player installed", Toast.LENGTH_SHORT).show()
     }
 }

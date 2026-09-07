@@ -26,6 +26,17 @@ private data class InitResponse(
 sealed interface UploadOutcome {
     data class Done(val nodeId: String) : UploadOutcome
 
+    /**
+     * The server already holds a ready file with this name, so there is nothing
+     * to do.
+     *
+     * Not a failure. `/api/upload/init` answers 409 `name-taken` here because a
+     * live sibling may not share a name, and the honest reading of that is
+     * "already backed up" — reporting it as an error would show a red mark on a
+     * photo that is in fact safe, and invite the user to retry forever.
+     */
+    data object AlreadyThere : UploadOutcome
+
     /** [code] is the server's own error slug where it sent one. */
     data class Failed(val code: String) : UploadOutcome
 }
@@ -66,7 +77,12 @@ class ChunkedUploader(
         media: LocalMedia,
         onProgress: (Float) -> Unit = {},
     ): UploadOutcome {
-        val session = begin(media) ?: return UploadOutcome.Failed("init-failed")
+        val session =
+            when (val started = begin(media)) {
+                is Begin.Ready -> started.session
+                Begin.AlreadyThere -> return UploadOutcome.AlreadyThere
+                is Begin.Broken -> return UploadOutcome.Failed(started.code)
+            }
         val already = session.receivedIndices.toHashSet()
         val digest = MessageDigest.getInstance("SHA-256")
 
@@ -100,7 +116,16 @@ class ChunkedUploader(
         return finish(session, digest.digest().hex())
     }
 
-    private suspend fun begin(media: LocalMedia): InitResponse? {
+    /** What `/api/upload/init` told us. */
+    private sealed interface Begin {
+        data class Ready(val session: InitResponse) : Begin
+
+        data object AlreadyThere : Begin
+
+        data class Broken(val code: String) : Begin
+    }
+
+    private suspend fun begin(media: LocalMedia): Begin {
         val body =
             buildString {
                 append("{")
@@ -110,9 +135,24 @@ class ChunkedUploader(
                 append("\"parentId\":null")
                 append("}")
             }
-        val answered = api.postJsonRaw("/api/upload/init", body) as? RawResult.Answered
-        if (answered == null || answered.status != 200) return null
-        return runCatching { json.decodeFromString<InitResponse>(answered.body) }.getOrNull()
+        val answered =
+            api.postJsonRaw("/api/upload/init", body) as? RawResult.Answered
+                ?: return Begin.Broken("offline")
+
+        // 409 name-taken is the server saying a ready file already owns this
+        // name. Init resumes a *pending* node on its own, so this can only mean
+        // the file is finished and stored.
+        if (answered.status == 409 && slug(answered.body) == "name-taken") {
+            return Begin.AlreadyThere
+        }
+        if (answered.status != 200) {
+            return Begin.Broken(slug(answered.body) ?: "http-${answered.status}")
+        }
+
+        val session =
+            runCatching { json.decodeFromString<InitResponse>(answered.body) }.getOrNull()
+                ?: return Begin.Broken("bad-init-response")
+        return Begin.Ready(session)
     }
 
     /** Null on success, else the error slug to report. */

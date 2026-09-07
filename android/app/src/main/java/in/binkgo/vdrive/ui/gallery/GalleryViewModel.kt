@@ -238,6 +238,17 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                         }
 
                     when (outcome) {
+                        // The server already had it. Same outcome as a fresh
+                        // upload from the user's point of view, so it gets the
+                        // same tick rather than an error.
+                        UploadOutcome.AlreadyThere ->
+                            _state.update {
+                                it.copy(
+                                    tiles = it.tiles + (media.id to TileState.BackedUp),
+                                    index = it.index?.plus(media),
+                                )
+                            }
+
                         is UploadOutcome.Done -> {
                             // Best effort, and deliberately after the file is
                             // safe: a missing preview costs a placeholder, not

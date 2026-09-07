@@ -16,10 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -28,7 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -68,7 +66,6 @@ fun GalleryScreen(
     onClearSelection: () -> Unit,
     onBackUpSelected: () -> Unit,
     onOpen: (LocalMedia) -> Unit,
-    onCloseViewer: () -> Unit,
     /** Insets from the tab shell, so the last grid row clears the bottom bar. */
     padding: PaddingValues,
 ) {
@@ -77,16 +74,18 @@ fun GalleryScreen(
         return
     }
 
-    // Back should leave the viewer, then leave selection, before it leaves the
-    // app. Without this, one back press out of a 200-item selection loses it.
-    BackHandler(enabled = state.viewing != null || state.selectionMode) {
-        when {
-            state.viewing != null -> onCloseViewer()
-            else -> onClearSelection()
-        }
-    }
+    // Back drops the selection before it leaves the app — without this, one
+    // stray back press out of a 200-item selection loses all of it. The viewer
+    // owns its own back handling, and being rendered above this one it wins
+    // while it is open.
+    BackHandler(enabled = state.selectionMode, onBack = onClearSelection)
 
-    val grid = rememberLazyGridState()
+    // Deliberately NOT rememberLazyGridState: that saves the scroll offset and
+    // restores it on relaunch, and since the grid is re-paged from empty on
+    // every launch, the restored index gets applied once items arrive and
+    // slams the user to the bottom of the list. Starting at the top is both
+    // correct here and what Photos does.
+    val grid = remember { LazyGridState() }
 
     // Paging is driven by how far the user has scrolled rather than by the last
     // item composing, so the next page starts loading before the spinner would
@@ -189,15 +188,6 @@ fun GalleryScreen(
                 }
             }
         }
-    }
-
-    state.viewing?.let { media ->
-        MediaViewer(
-            media = media,
-            tile = state.stateOf(media),
-            onBackUp = { onBackUp(media) },
-            onClose = onCloseViewer,
-        )
     }
 }
 
@@ -393,89 +383,6 @@ private fun BoxScope.StatusBadge(tile: TileState) {
     }
 }
 
-/** The single-item view: a big preview, and the one action that belongs to it. */
-@Composable
-private fun MediaViewer(
-    media: LocalMedia,
-    tile: TileState,
-    onBackUp: () -> Unit,
-    onClose: () -> Unit,
-) {
-    Box(Modifier.fillMaxSize().background(Color(0xF2000000))) {
-        AsyncImage(
-            model =
-                ImageRequest.Builder(LocalContext.current)
-                    .data(media.uri)
-                    // Larger than a tile but still not full resolution: this is
-                    // a preview, and a 12-megapixel decode to fill a phone
-                    // screen buys nothing the eye can see here.
-                    .size(1280)
-                    .crossfade(false)
-                    .build(),
-            contentDescription = media.name,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().padding(bottom = 120.dp),
-        )
-
-        TextButton(
-            onClick = onClose,
-            modifier = Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.systemBars),
-        ) {
-            Text("Close", color = Color.White)
-        }
-
-        Column(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.systemBars)
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(media.name, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                formatSize(media.size) + if (media.isVideo) " · video" else "",
-                color = Color(0xB3FFFFFF),
-                style = MaterialTheme.typography.bodySmall,
-            )
-
-            when (tile) {
-                TileState.BackedUp ->
-                    Text(
-                        "✓ Backed up",
-                        color = Color(0xFF81C784),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                TileState.NotBackedUp -> Button(onClick = onBackUp) { Text("Back up") }
-                is TileState.Uploading ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            progress = { tile.progress.coerceIn(0f, 1f) },
-                            strokeWidth = 2.dp,
-                            color = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Backing up ${(tile.progress * 100).toInt()}%",
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                is TileState.Failed ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            "Backup failed: ${tile.code}",
-                            color = Color(0xFFEF9A9A),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Button(onClick = onBackUp) { Text("Try again") }
-                    }
-            }
-        }
-    }
-}
-
 @Composable
 private fun PermissionWall(asked: Boolean, onGrantPermission: () -> Unit) {
     Column(
@@ -498,12 +405,6 @@ private fun PermissionWall(asked: Boolean, onGrantPermission: () -> Unit) {
         Button(onClick = onGrantPermission) { Text("Allow access") }
     }
 }
-
-private fun formatSize(bytes: Long): String {
-    val mb = bytes / (1024.0 * 1024.0)
-    return if (mb >= 1) "%.1f MB".format(mb) else "%d KB".format(bytes / 1024)
-}
-
 /**
  * Groups items into Photos-style day sections.
  *
