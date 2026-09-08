@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import `in`.binkgo.vdrive.ui.brand.VDriveLogo
 
 /**
  * One screen for every state.
@@ -48,7 +49,9 @@ fun AppScreen(
             AppUiState.Loading -> CircularProgressIndicator()
 
             is AppUiState.SignedOut -> {
-                Text("v-drive", style = MaterialTheme.typography.headlineMedium)
+                // The logo carries the name, so repeating it as a heading
+                // underneath would say the same word twice.
+                VDriveLogo(markSize = 56.dp)
                 Text(
                     "We use Telegram to identify you. No password, no email.",
                     style = MaterialTheme.typography.bodyMedium,

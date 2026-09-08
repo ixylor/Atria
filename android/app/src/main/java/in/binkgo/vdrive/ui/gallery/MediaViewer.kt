@@ -1,7 +1,15 @@
 package `in`.binkgo.vdrive.ui.gallery
 
+import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,65 +23,124 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import `in`.binkgo.vdrive.R
 import `in`.binkgo.vdrive.media.LocalMedia
+import kotlin.math.abs
+
+/** How far from the end of the loaded list a swipe should fetch the next page. */
+private const val PREFETCH_ITEMS = 6
+
+/** Double-tap zoom target. Enough to read a face; not so far it loses context. */
+private const val DOUBLE_TAP_SCALE = 2.5f
+
+private const val MAX_SCALE = 6f
 
 /**
- * The single-item view: one large preview, and the one action that belongs to
- * it.
+ * The full-screen view of one item, swipeable across the whole roll.
  *
- * Rendered above the tab shell rather than inside it, so it covers the bottom
- * tabs — this is a focused view of one photo, and tabs offering to navigate
- * elsewhere are chrome competing with the thing being looked at.
+ * Three rules shape it, and they all point the same way — the photo is the
+ * content and everything else is in its way:
+ *
+ * - Chrome hides on a tap and is gone by default once the user starts looking.
+ * - The only action on screen is the one that belongs to this photo (back it
+ *   up); everything descriptive lives behind the overflow, because a filename
+ *   and a byte count are things you occasionally check, not things you read.
+ * - Zoom is expected. A photo viewer that cannot magnify is a slideshow.
  */
 @Composable
 fun MediaViewer(
-    media: LocalMedia,
-    tile: TileState,
-    onBackUp: () -> Unit,
-    onPlay: () -> Unit,
+    media: List<LocalMedia>,
+    initialIndex: Int,
+    tileOf: (LocalMedia) -> TileState,
+    onBackUp: (LocalMedia) -> Unit,
+    onPlay: (LocalMedia) -> Unit,
+    onLoadMore: () -> Unit,
     onClose: () -> Unit,
 ) {
+    if (media.isEmpty()) return
+
     BackHandler(onBack = onClose)
 
-    Box(Modifier.fillMaxSize().background(Color(0xF5000000))) {
-        AsyncImage(
-            model =
-                ImageRequest.Builder(LocalContext.current)
-                    .data(media.uri)
-                    // Larger than a tile but still not full resolution: this is
-                    // a preview, and a 12-megapixel decode to fill a phone
-                    // screen buys nothing the eye can see here.
-                    .size(1280)
-                    .crossfade(false)
-                    .build(),
-            contentDescription = media.name,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().padding(top = 56.dp, bottom = 132.dp),
+    val pager =
+        rememberPagerState(
+            initialPage = initialIndex.coerceIn(0, media.lastIndex),
+            pageCount = { media.size },
         )
+
+    var chromeVisible by remember { mutableStateOf(true) }
+    // Tracked here rather than inside the page so the pager can be locked while
+    // a photo is magnified — otherwise panning a zoomed image flicks to the
+    // next one, which is the single most irritating thing a viewer can do.
+    var zoomed by remember { mutableStateOf(false) }
+    var infoFor by remember { mutableStateOf<LocalMedia?>(null) }
+
+    // Swiping is a way to move through the roll, so it has to be able to reach
+    // the parts of it that have not been paged in yet.
+    LaunchedEffect(pager.currentPage, media.size) {
+        if (pager.currentPage >= media.size - PREFETCH_ITEMS) onLoadMore()
+    }
+
+    // A new photo starts unmagnified; carrying the previous one's zoom over
+    // would land the user somewhere arbitrary in an image they have not seen.
+    LaunchedEffect(pager.currentPage) { zoomed = false }
+
+    val current = media.getOrNull(pager.currentPage) ?: media.first()
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(
+            state = pager,
+            userScrollEnabled = !zoomed,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            ZoomablePage(
+                media = media[page],
+                onToggleChrome = { chromeVisible = !chromeVisible },
+                onZoomedChange = { if (page == pager.currentPage) zoomed = it },
+            )
+        }
 
         // A video's still frame is indistinguishable from a photo without this,
         // and the whole point of the tap target is that it is obviously a video.
-        if (media.isVideo) {
+        if (current.isVideo && !zoomed) {
             Box(
                 Modifier.align(Alignment.Center)
                     .size(72.dp)
@@ -81,10 +148,10 @@ fun MediaViewer(
                     .background(Color(0x66000000)),
                 contentAlignment = Alignment.Center,
             ) {
-                IconButton(onClick = onPlay) {
+                IconButton(onClick = { onPlay(current) }) {
                     Icon(
                         Icons.Filled.PlayArrow,
-                        contentDescription = "Play",
+                        contentDescription = "Play video",
                         tint = Color.White,
                         modifier = Modifier.size(44.dp),
                     )
@@ -92,71 +159,281 @@ fun MediaViewer(
             }
         }
 
-        IconButton(
-            onClick = onClose,
-            modifier =
-                Modifier.align(Alignment.TopStart)
-                    .windowInsetsPadding(WindowInsets.systemBars)
-                    .padding(4.dp),
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+            TopChrome(
+                media = current,
+                tile = tileOf(current),
+                position = pager.currentPage + 1,
+                total = media.size,
+                onBackUp = { onBackUp(current) },
+                onShowInfo = { infoFor = current },
+                onClose = onClose,
+            )
+        }
+    }
+
+    infoFor?.let { InfoSheet(media = it, onDismiss = { infoFor = null }) }
+}
+
+/**
+ * Back on the left, the photo's own action on the right.
+ *
+ * The action is a floating button rather than a caption because it is the one
+ * thing here the user can do. What used to sit at the bottom — filename, size,
+ * "backed up" — was three lines of text under every photo to answer a question
+ * nobody was asking; it now lives behind the overflow.
+ */
+@Composable
+private fun TopChrome(
+    media: LocalMedia,
+    tile: TileState,
+    position: Int,
+    total: Int,
+    onBackUp: () -> Unit,
+    onShowInfo: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            // A scrim, not a bar: it keeps white controls legible over a bright
+            // photo without drawing a box the eye has to look past.
+            .background(Color(0x99000000))
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onClose) {
+            Icon(Icons.Filled.ArrowBack, contentDescription = "Close", tint = Color.White)
         }
 
-        Column(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.systemBars)
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(media.name, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                formatSize(media.size) + if (media.isVideo) " · video" else "",
-                color = Color(0xB3FFFFFF),
-                style = MaterialTheme.typography.bodySmall,
+        Text(
+            "$position of $total",
+            color = Color(0xB3FFFFFF),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f).padding(start = 4.dp),
+        )
+
+        BackupAction(tile = tile, onBackUp = onBackUp)
+        Spacer(Modifier.width(4.dp))
+        OverflowMenu(media = media, tile = tile, onShowInfo = onShowInfo, onBackUp = onBackUp)
+    }
+}
+
+/**
+ * One button, four states.
+ *
+ * Backed up is shown as a static tick rather than a pressable button: offering
+ * an action that would do nothing is worse than offering none.
+ */
+@Composable
+private fun BackupAction(tile: TileState, onBackUp: () -> Unit) {
+    when (tile) {
+        TileState.BackedUp ->
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF00B3A4)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = "Backed up",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+        TileState.NotBackedUp ->
+            SmallFloatingActionButton(onClick = onBackUp, containerColor = Color.White) {
+                Icon(
+                    painterResource(R.drawable.ic_backup),
+                    contentDescription = "Back up",
+                    tint = Color(0xFF1B2559),
+                )
+            }
+
+        is TileState.Uploading ->
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    progress = { tile.progress.coerceIn(0f, 1f) },
+                    strokeWidth = 2.dp,
+                    color = Color.White,
+                    trackColor = Color(0x40FFFFFF),
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+
+        is TileState.Failed ->
+            SmallFloatingActionButton(onClick = onBackUp, containerColor = Color(0xFFB3261E)) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Try again", tint = Color.White)
+            }
+    }
+}
+
+@Composable
+private fun OverflowMenu(
+    media: LocalMedia,
+    tile: TileState,
+    onShowInfo: () -> Unit,
+    onBackUp: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = Color.White)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("File details") },
+                onClick = {
+                    open = false
+                    onShowInfo()
+                },
             )
-
-            when (tile) {
-                TileState.BackedUp ->
-                    Text(
-                        "✓ Backed up",
-                        color = Color(0xFF81C784),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-
-                TileState.NotBackedUp -> Button(onClick = onBackUp) { Text("Back up") }
-
-                is TileState.Uploading ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            progress = { tile.progress.coerceIn(0f, 1f) },
-                            strokeWidth = 2.dp,
-                            color = Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Backing up ${(tile.progress * 100).toInt()}%",
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-
-                is TileState.Failed ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            "Backup failed: ${tile.code}",
-                            color = Color(0xFFEF9A9A),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Button(onClick = onBackUp) { Text("Try again") }
-                    }
+            if (tile is TileState.Failed) {
+                DropdownMenuItem(
+                    text = { Text("Try backing up again") },
+                    onClick = {
+                        open = false
+                        onBackUp()
+                    },
+                )
             }
         }
+    }
+}
+
+/** What the bottom caption used to say, moved to where it is asked for. */
+@Composable
+private fun InfoSheet(media: LocalMedia, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
+        },
+        title = { Text("File details") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DetailRow("Name", media.name)
+                DetailRow("Kind", if (media.isVideo) "Video" else "Photo")
+                DetailRow("Type", media.mimeType)
+                DetailRow("Size", formatSize(media.size))
+                DetailRow(
+                    "Modified",
+                    DateUtils.getRelativeTimeSpanString(
+                            media.dateModified * 1_000,
+                            System.currentTimeMillis(),
+                            DateUtils.MINUTE_IN_MILLIS,
+                        )
+                        .toString(),
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(84.dp),
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+    }
+}
+
+/**
+ * One page: the image, and the gestures that move it.
+ *
+ * Pan is clamped to the magnified image's own bounds, so the photo cannot be
+ * flung off into empty space and lost — the commonest way a hand-rolled zoom
+ * feels broken.
+ */
+@Composable
+private fun ZoomablePage(
+    media: LocalMedia,
+    onToggleChrome: () -> Unit,
+    onZoomedChange: (Boolean) -> Unit,
+) {
+    var scale by remember(media.id) { mutableStateOf(1f) }
+    var offset by remember(media.id) { mutableStateOf(Offset.Zero) }
+    var boxSize by remember(media.id) { mutableStateOf(IntSize.Zero) }
+
+    fun clamp(candidate: Offset, atScale: Float): Offset {
+        val maxX = (boxSize.width * (atScale - 1f)) / 2f
+        val maxY = (boxSize.height * (atScale - 1f)) / 2f
+        return Offset(
+            candidate.x.coerceIn(-maxX, maxX),
+            candidate.y.coerceIn(-maxY, maxY),
+        )
+    }
+
+    fun apply(newScale: Float, newOffset: Offset) {
+        val bounded = newScale.coerceIn(1f, MAX_SCALE)
+        scale = bounded
+        offset = if (bounded <= 1f) Offset.Zero else clamp(newOffset, bounded)
+        onZoomedChange(bounded > 1.01f)
+    }
+
+    Box(
+        Modifier.fillMaxSize()
+            .clipToBounds()
+            .onSizeChanged { boxSize = it }
+            .pointerInput(media.id) {
+                detectTapGestures(
+                    onTap = { onToggleChrome() },
+                    onDoubleTap = { tap ->
+                        if (scale > 1.01f) {
+                            apply(1f, Offset.Zero)
+                        } else {
+                            // Zoom toward the point that was tapped rather than
+                            // the middle, so double-tapping a face brings that
+                            // face closer instead of the centre of the frame.
+                            val centre = Offset(size.width / 2f, size.height / 2f)
+                            apply(DOUBLE_TAP_SCALE, (centre - tap) * (DOUBLE_TAP_SCALE - 1f))
+                        }
+                    },
+                )
+            }
+            .pointerInput(media.id) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    // Ignore the noise a two-finger tap generates; without this
+                    // a photo drifts slightly every time fingers land.
+                    if (abs(zoom - 1f) < 0.001f && pan.getDistanceSquared() < 1f) {
+                        return@detectTransformGestures
+                    }
+                    apply(scale * zoom, offset + pan)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model =
+                ImageRequest.Builder(LocalContext.current)
+                    .data(media.uri)
+                    // Higher than the old 1280: this decode now has to survive
+                    // being magnified six times, and a preview-sized bitmap
+                    // turns to mush the moment the user pinches.
+                    .size(2048)
+                    .crossfade(false)
+                    .build(),
+            contentDescription = media.name,
+            contentScale = ContentScale.Fit,
+            modifier =
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
+        )
     }
 }
 

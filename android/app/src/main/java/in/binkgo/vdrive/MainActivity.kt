@@ -126,13 +126,22 @@ class MainActivity : ComponentActivity() {
                             // elsewhere compete with it.
                             if (viewing != null) {
                                 MediaViewer(
-                                    media = viewing,
-                                    tile = galleryState.stateOf(viewing),
-                                    onBackUp = {
+                                    media = galleryState.media,
+                                    // By id, not by a remembered position: a
+                                    // page loading underneath the viewer shifts
+                                    // indices, and opening on the wrong photo
+                                    // is worse than opening on the first.
+                                    initialIndex =
+                                        galleryState.media
+                                            .indexOfFirst { it.id == viewing.id }
+                                            .coerceAtLeast(0),
+                                    tileOf = galleryState::stateOf,
+                                    onBackUp = { item ->
                                         onBackupQueued()
-                                        gallery.backUp(viewing)
+                                        gallery.backUp(item)
                                     },
-                                    onPlay = { playWithSystemPlayer(viewing) },
+                                    onPlay = { item -> playWithSystemPlayer(item) },
+                                    onLoadMore = gallery::loadMore,
                                     onClose = gallery::closeViewer,
                                 )
                             } else {
