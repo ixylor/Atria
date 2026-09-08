@@ -134,6 +134,10 @@ fun GalleryScreen(
             }
         }
 
+        // The first-load spinner is drawn over the grid rather than inside it,
+        // which is what lets the grid hold no items at all while empty — see
+        // the footer comment below for why an item in an empty grid is harmful.
+        Box(Modifier.weight(1f)) {
         LazyVerticalGrid(
             state = grid,
             columns = GridCells.Adaptive(minSize = 108.dp),
@@ -183,13 +187,36 @@ fun GalleryScreen(
                 }
             }
 
-            if (state.loading || state.hasMore) {
+            // Only once there is content above it. While the grid is empty this
+            // footer is the ONLY item — index 0, visible, key "footer" — and a
+            // lazy layout anchors its scroll position to the key of the first
+            // visible item. Inserting the first page in front of the footer
+            // therefore kept the footer on screen by scrolling to the bottom of
+            // everything just loaded, which is the jump past ~100 photos on
+            // launch. Switching tabs never showed it because by then the list
+            // was already populated and the anchor was a real item at index 0.
+            if (state.media.isNotEmpty() && (state.loading || state.hasMore)) {
                 item(key = "footer", span = { GridItemSpan(maxLineSpan) }) {
                     Box(
                         Modifier.fillMaxWidth().padding(24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         CircularProgressIndicator(Modifier.size(28.dp))
+                    }
+                }
+            }
+        }
+
+            if (state.media.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (state.loading || state.hasMore) {
+                        CircularProgressIndicator(Modifier.size(28.dp))
+                    } else {
+                        Text(
+                            "No photos or videos on this device yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
