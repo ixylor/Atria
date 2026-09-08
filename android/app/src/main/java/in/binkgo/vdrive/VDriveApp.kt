@@ -20,6 +20,10 @@ class VDriveApp : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
             .components { add(VideoFrameDecoder.Factory()) }
+            // The app's own client, so remote thumbnails travel with the
+            // session cookie. Coil's default client has no jar and every
+            // /api/files/*/preview would come back 401.
+            .okHttpClient { AppGraph.api(this).http }
             // A grid scrolls back and forth over the same tiles constantly, so
             // the caches are what stop it re-decoding on every pass. The disk
             // cache matters more than usual here: decoding a video frame is far

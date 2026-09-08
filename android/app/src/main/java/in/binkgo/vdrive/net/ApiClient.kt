@@ -72,7 +72,15 @@ class ApiClient(
      */
     fun clearCookies() = cookieJar.clear()
 
-    private val http =
+    /**
+     * Not private, because Coil needs it.
+     *
+     * Thumbnails from the server sit behind the session, so the image loader
+     * has to carry the same cookie jar. Letting Coil build its own client
+     * would make every remote tile a silent 401 — and a blank grid that looks
+     * like an empty drive rather than a signed-out one.
+     */
+    val http: OkHttpClient =
         OkHttpClient.Builder()
             .cookieJar(cookieJar)
             .connectTimeout(15, TimeUnit.SECONDS)

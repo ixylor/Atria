@@ -74,4 +74,49 @@ class TileProjectionTest {
     fun `an empty queue projects to no tiles`() {
         assertTrue(tilesFrom(emptyList(), active = null).isEmpty())
     }
+
+    // --- Outstanding count -----------------------------------------------
+
+    private fun stateWith(vararg entries: QueueEntry, active: ActiveUpload? = null) =
+        GalleryState(tiles = tilesFrom(entries.toList(), active), queued = entries.count { it.status == QueueStatus.Queued })
+
+    /**
+     * The badge counts each unfinished item once.
+     *
+     * The regression this pins: [tilesFrom] projects Queued *and* Uploading
+     * onto [TileState.Uploading], so adding a separate queued tally on top of
+     * the tile count charged every waiting item twice. Five selected photos
+     * showed a badge of ten.
+     */
+    @Test
+    fun `queued items are counted once, not once per tally`() {
+        val state =
+            stateWith(
+                entry(1, QueueStatus.Queued),
+                entry(2, QueueStatus.Queued),
+                entry(3, QueueStatus.Queued),
+            )
+
+        assertEquals(3, state.outstandingCount)
+    }
+
+    @Test
+    fun `the in-flight item counts as outstanding alongside those still waiting`() {
+        val state =
+            stateWith(
+                entry(1, QueueStatus.Uploading),
+                entry(2, QueueStatus.Queued),
+                active = ActiveUpload(1, 0.5f),
+            )
+
+        assertEquals(2, state.outstandingCount)
+    }
+
+    /** Finished work must leave the badge, or it never clears. */
+    @Test
+    fun `done and failed items are not outstanding`() {
+        val state = stateWith(entry(1, QueueStatus.Done), entry(2, QueueStatus.Failed))
+
+        assertEquals(0, state.outstandingCount)
+    }
 }
