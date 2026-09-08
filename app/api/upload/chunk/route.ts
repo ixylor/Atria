@@ -66,16 +66,18 @@ export async function POST(request: Request): Promise<Response> {
     } satisfies UploadChunkResponse)
   }
 
-  // A missing storage channel is a deployment problem, not a client error, and
-  // it must not surface as an unhandled 500 — the client's retry logic needs to
-  // see a status it understands.
-  let chatId: string
+  // Two different failures with two different fixes: a user who has not picked
+  // a channel fixes it in onboarding (409), whereas a database that will not
+  // answer is ours to fix (503). Both must be a status the client understands
+  // rather than an unhandled 500.
+  let chatId: string | null
   try {
-    chatId = await pickStorageChannel()
+    chatId = await pickStorageChannel(session.user.id)
   } catch (error) {
-    console.error("[upload/chunk] no storage channel available", error)
+    console.error("[upload/chunk] could not read the storage channel", error)
     return Response.json({ error: "storage-unavailable" }, { status: 503 })
   }
+  if (!chatId) return Response.json({ error: "onboarding-required" }, { status: 409 })
 
   let message
   try {

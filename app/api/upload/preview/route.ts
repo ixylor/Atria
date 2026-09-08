@@ -49,13 +49,16 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "preview-too-large" }, { status: 413 })
   }
 
-  let chatId: string
+  // Same split as the chunk route: onboarding is the user's to finish (409),
+  // an unreadable database is ours (503).
+  let chatId: string | null
   try {
-    chatId = await pickStorageChannel()
+    chatId = await pickStorageChannel(session.user.id)
   } catch (error) {
-    console.error("[upload/preview] no storage channel available", error)
+    console.error("[upload/preview] could not read the storage channel", error)
     return Response.json({ error: "storage-unavailable" }, { status: 503 })
   }
+  if (!chatId) return Response.json({ error: "onboarding-required" }, { status: 409 })
 
   let message
   try {

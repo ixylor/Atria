@@ -172,8 +172,8 @@ describe("POST /api/upload/chunk", () => {
     expect(insertChunk).not.toHaveBeenCalled()
   })
 
-  it("answers 503 when no storage channel is configured, rather than an unhandled 500", async () => {
-    pickStorageChannel.mockRejectedValue(new Error("No active storage channel."))
+  it("answers 503 when the storage channel cannot be read, rather than an unhandled 500", async () => {
+    pickStorageChannel.mockRejectedValue(new Error("connection terminated"))
 
     const response = await POST(chunkRequest(new ArrayBuffer(CHUNK_SIZE)))
 
@@ -181,6 +181,25 @@ describe("POST /api/upload/chunk", () => {
     expect((await response.json()).error).toBe("storage-unavailable")
     expect(sendDocument).not.toHaveBeenCalled()
     expect(insertChunk).not.toHaveBeenCalled()
+  })
+
+  // Distinct from 503: the user fixes this by picking a channel, so the client
+  // must be able to tell it apart from a deployment fault it can only retry.
+  it("answers 409 onboarding-required when the user has selected no channel", async () => {
+    pickStorageChannel.mockResolvedValue(null)
+
+    const response = await POST(chunkRequest(new ArrayBuffer(CHUNK_SIZE)))
+
+    expect(response.status).toBe(409)
+    expect((await response.json()).error).toBe("onboarding-required")
+    expect(sendDocument).not.toHaveBeenCalled()
+    expect(insertChunk).not.toHaveBeenCalled()
+  })
+
+  it("picks the channel belonging to the caller, never a global one", async () => {
+    await POST(chunkRequest(new ArrayBuffer(CHUNK_SIZE)))
+
+    expect(pickStorageChannel).toHaveBeenCalledWith("user-1")
   })
 
   it("reports a non-rate-limit Telegram failure as a gateway error, without the bot token", async () => {

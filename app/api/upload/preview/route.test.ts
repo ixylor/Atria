@@ -134,10 +134,27 @@ describe("POST /api/upload/preview", () => {
     expect(await response.json()).toEqual({ error: "dimensions-required" })
   })
 
-  it("answers 503 when no storage channel is configured", async () => {
-    pickStorageChannel.mockRejectedValue(new Error("none"))
+  it("answers 503 when the storage channel cannot be read", async () => {
+    pickStorageChannel.mockRejectedValue(new Error("connection terminated"))
 
     expect((await POST(previewRequest(new ArrayBuffer(2048)))).status).toBe(503)
+  })
+
+  // The user fixes this in onboarding, so it must not look like a 503 the
+  // client can only retry.
+  it("answers 409 onboarding-required when the user has selected no channel", async () => {
+    pickStorageChannel.mockResolvedValue(null)
+
+    const response = await POST(previewRequest(new ArrayBuffer(2048)))
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: "onboarding-required" })
+  })
+
+  it("picks the channel belonging to the caller, never a global one", async () => {
+    await POST(previewRequest(new ArrayBuffer(2048)))
+
+    expect(pickStorageChannel).toHaveBeenCalledWith("user-1")
   })
 
   it("relays a Telegram rate limit with retry-after", async () => {

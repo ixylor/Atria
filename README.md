@@ -36,10 +36,11 @@ openssl rand -hex 32      # TELEGRAM_WEBHOOK_SECRET
 1. Message [@BotFather](https://t.me/botfather) and send `/newbot`. Put the
    token in `TELEGRAM_BOT_TOKEN` and the username (no `@`) in
    `TELEGRAM_BOT_USERNAME`.
-2. Create a **private channel**, add the bot as an admin with "Post
-   messages", and put its id in `TELEGRAM_STORAGE_CHAT_ID`. The id is
-   negative, like `-1001234567890`; forward any channel message to
-   [@userinfobot](https://t.me/userinfobot) to find it.
+2. Each user creates their own **private channel** and adds the bot as an
+   admin with "Post messages". No channel is configured here: the bot cannot
+   list the chats it belongs to, so a channel becomes known only from the
+   `my_chat_member` update fired when the bot is added, or from the user
+   naming it at `POST /api/onboarding/channels`.
 
 ### Registering the webhook
 
@@ -54,7 +55,7 @@ pnpm telegram:setup https://<id>.ngrok-free.app   # terminal 3
 
 The setup script verifies the token matches `TELEGRAM_BOT_USERNAME`,
 registers the webhook with the secret token, confirms it stuck via
-`getWebhookInfo`, and seeds `storage_channel`.
+and `getWebhookInfo`.
 
 **Keep using `http://localhost:3000` in your browser** — only Telegram needs
 the tunnel. The login flow is inbound-only over the public URL: the browser
@@ -81,7 +82,7 @@ pnpm lint             # eslint
 pnpm db:generate      # create a migration from schema changes
 pnpm db:migrate       # apply migrations
 pnpm auth:generate    # regenerate lib/db/schema/auth.ts after auth config changes
-pnpm telegram:setup   # register the bot webhook + seed the storage channel
+pnpm telegram:setup   # register the bot webhook
 antd lint ./app       # catch deprecated antd 6 APIs (needs @ant-design/cli)
 ```
 
@@ -93,8 +94,8 @@ has to satisfy both directions. Raising it breaks downloads.
 
 **Telegram's rate limit is per chat, not per bot** — roughly 1 message/second
 and 20/minute per channel. That puts sustained upload at ~80 MB/min through
-a single channel. `storage_channel` exists so throughput can be raised by
-adding channels rather than by changing the schema.
+a single channel — but the channel is now per user, so that ceiling is each
+user's own rather than one shared across the deployment.
 
 **`chunk.fileId` is a cache, not a pointer.** Telegram does not document
 `file_id` as permanent; the durable reference is `(chatId, messageId)`, and
