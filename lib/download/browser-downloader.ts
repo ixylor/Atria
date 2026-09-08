@@ -55,6 +55,12 @@ export async function downloadFile(
   options: {
     onProgress?: (progress: DownloadProgress) => void
     signal?: AbortSignal
+    /**
+     * Where one chunk lives. Defaults to the owner-scoped endpoint; the public
+     * share page passes a token-scoped path so a viewer with no session
+     * reassembles through exactly this loop rather than a second copy of it.
+     */
+    chunkUrl?: (nodeId: string, index: number) => string
   } = {},
 ): Promise<Blob> {
   options.signal?.throwIfAborted()
@@ -67,9 +73,9 @@ export async function downloadFile(
   for (let index = 0; index < totalChunks; index++) {
     options.signal?.throwIfAborted()
 
-    const response = await fetch(`/api/files/${target.id}/chunk/${index}`, {
-      signal: options.signal,
-    })
+    const url =
+      options.chunkUrl?.(target.id, index) ?? `/api/files/${target.id}/chunk/${index}`
+    const response = await fetch(url, { signal: options.signal })
     if (!response.ok) throw await failure(response)
 
     const bytes = new Uint8Array(await response.arrayBuffer())

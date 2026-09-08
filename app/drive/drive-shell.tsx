@@ -1,9 +1,11 @@
 "use client"
 
-import { useState } from "react"
-import { AppstoreOutlined, BarsOutlined } from "@ant-design/icons"
-import { Flex, Segmented, Typography } from "antd"
+import { useCallback, useState } from "react"
+import Link from "next/link"
+import { AppstoreOutlined, BarsOutlined, PictureOutlined } from "@ant-design/icons"
+import { Button, Flex, Segmented, Typography } from "antd"
 import type { DriveEntry } from "@/lib/drive/list"
+import { AlbumBar } from "./album-bar"
 import { FileTable } from "./file-table"
 import { MediaGrid } from "./media-grid"
 import { SignOutButton } from "./sign-out-button"
@@ -23,6 +25,24 @@ type View = "grid" | "list"
  */
 export function DriveShell({ userName, entries }: { userName: string; entries: DriveEntry[] }) {
   const [view, setView] = useState<View>("grid")
+  // Null is "not selecting". A separate boolean plus a set would let the two
+  // disagree, and every reader here wants them as one answer.
+  const [selected, setSelected] = useState<Set<string> | null>(null)
+
+  const toggle = useCallback((id: string) => {
+    setSelected((current) => {
+      const next = new Set(current ?? [])
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }, [])
+
+  // Selecting only makes sense over tiles. Switching to the list view leaves
+  // selection mode rather than stranding a selection the user cannot see.
+  function changeView(next: View) {
+    setView(next)
+    if (next === "list") setSelected(null)
+  }
 
   return (
     <Flex vertical gap={24} flex={1} style={{ padding: 24 }}>
@@ -33,18 +53,38 @@ export function DriveShell({ userName, entries }: { userName: string; entries: D
         <Flex align="center" gap={12}>
           <Segmented<View>
             value={view}
-            onChange={setView}
+            onChange={changeView}
             options={[
               { label: "Grid", value: "grid", icon: <AppstoreOutlined /> },
               { label: "List", value: "list", icon: <BarsOutlined /> },
             ]}
           />
+          <Link href="/albums">
+            <Button icon={<PictureOutlined />}>Albums</Button>
+          </Link>
           <SignOutButton />
         </Flex>
       </Flex>
 
       <UploadPanel />
-      {view === "grid" ? <MediaGrid entries={entries} /> : <FileTable entries={entries} />}
+
+      {view === "grid" && (
+        <AlbumBar
+          selecting={selected !== null}
+          selected={[...(selected ?? [])]}
+          onEnterSelection={() => setSelected(new Set())}
+          onClearSelection={() => setSelected(null)}
+        />
+      )}
+
+      {view === "grid" ? (
+        <MediaGrid
+          entries={entries}
+          selection={selected === null ? undefined : { selected, onToggle: toggle }}
+        />
+      ) : (
+        <FileTable entries={entries} />
+      )}
     </Flex>
   )
 }

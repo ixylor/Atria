@@ -104,3 +104,25 @@ describe("downloadFile", () => {
     await expect(downloadFile({ ...target, sha256: null })).resolves.toBeInstanceOf(Blob)
   })
 })
+
+describe("chunkUrl", () => {
+  it("defaults to the owner-scoped endpoint", async () => {
+    await downloadFile({ id: "node-1", name: "a.bin", size: 1, sha256: null })
+
+    expect(String(fetchSpy.mock.calls[0][0])).toBe("/api/files/node-1/chunk/0")
+  })
+
+  /**
+   * The public share page reassembles the same way but has no session, so it
+   * reads through a token-scoped path instead. Without this seam it would need
+   * its own copy of the chunk loop and the digest check.
+   */
+  it("lets a caller route the same reassembly through another path", async () => {
+    await downloadFile(
+      { id: "node-1", name: "a.bin", size: 1, sha256: null },
+      { chunkUrl: (id, index) => `/api/shared/tok/photos/${id}/chunk/${index}` },
+    )
+
+    expect(String(fetchSpy.mock.calls[0][0])).toBe("/api/shared/tok/photos/node-1/chunk/0")
+  })
+})
