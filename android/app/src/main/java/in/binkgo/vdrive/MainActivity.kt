@@ -97,6 +97,16 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // Bind the backup queue to whoever is signed in. Not only on
+                    // sign-out: a lapsed session replaced by a different
+                    // account changes the user without anyone pressing
+                    // anything, and a queue that outlived its owner would
+                    // upload one person's photos into another's v-drive.
+                    val signedInUserId = (state as? AppUiState.Drive)?.user?.id
+                    LaunchedEffect(signedInUserId) {
+                        signedInUserId?.let(gallery::onSignedInUserChanged)
+                    }
+
                     // Only ask once we are signed in: a permission dialog on top
                     // of the login screen asks for something the app cannot use
                     // yet, and a denial there is much harder to recover from.
@@ -220,6 +230,7 @@ class MainActivity : ComponentActivity() {
                                                 gallery.retryFailed()
                                             },
                                             onCancelAll = gallery::cancelAllBackups,
+                                            onSignOut = viewModel::signOut,
                                             onServerUrlChange = { url ->
                                                 AppGraph.setServerUrl(this@MainActivity, url)
                                                 viewModel.restore()

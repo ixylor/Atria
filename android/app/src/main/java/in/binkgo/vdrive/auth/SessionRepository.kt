@@ -36,4 +36,16 @@ class SessionRepository(private val api: ApiClient) {
                 ?: return null
         return SignedInUser(user.id, user.name)
     }
+
+    /**
+     * Ends the session on the server.
+     *
+     * The local cookie is cleared by the caller regardless of what this
+     * returns. A server that cannot be reached must not be able to trap someone
+     * in an account on their own device — the worst case of a failed call here
+     * is a session row that expires on its own schedule.
+     */
+    suspend fun signOut() {
+        runCatching { api.postJson("/api/auth/sign-out") }
+    }
 }

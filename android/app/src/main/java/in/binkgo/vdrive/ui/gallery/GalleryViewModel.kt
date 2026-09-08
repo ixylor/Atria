@@ -169,6 +169,20 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Binds the queue to the signed-in account.
+     *
+     * Called whenever the app learns who is signed in, not only after an
+     * explicit sign-out — an install restored onto a second person's phone, or
+     * a session that lapsed and was replaced, changes the account without
+     * anyone pressing sign out. If the queue belonged to someone else it is
+     * emptied here, before a worker can upload its contents into the wrong
+     * v-drive.
+     */
+    fun onSignedInUserChanged(userId: String) {
+        viewModelScope.launch { queue.adoptOwner(userId) }
+    }
+
     fun onPermissionResult(granted: Boolean) {
         local.update {
             it.copy(

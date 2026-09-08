@@ -203,6 +203,53 @@ class BackupQueueTest {
     }
 
     @Test
+    fun `a different user gets an empty queue`() = runTest {
+        val store = FakeStore()
+        val mine = queue(store)
+        mine.hydrate()
+        mine.adoptOwner("user-a")
+        mine.enqueue(1)
+        mine.enqueue(2)
+
+        // Someone else signs in on this device. Their worker must not upload
+        // photos queued under the previous account into theirs.
+        val theirs = queue(store)
+        theirs.hydrate()
+        theirs.adoptOwner("user-b")
+
+        assertTrue(theirs.entries.value.isEmpty())
+    }
+
+    @Test
+    fun `the same user keeps their queue across restarts`() = runTest {
+        val store = FakeStore()
+        val first = queue(store)
+        first.hydrate()
+        first.adoptOwner("user-a")
+        first.enqueue(1)
+
+        val second = queue(store)
+        second.hydrate()
+        second.adoptOwner("user-a")
+
+        assertEquals(listOf(1L), second.entries.value.map { it.mediaId })
+    }
+
+    @Test
+    fun `a queue saved before owners existed is adopted rather than thrown away`() = runTest {
+        // The old format was a bare array with no owner. On upgrade there is
+        // only one user it can belong to, so discarding it would lose work for
+        // no safety gain.
+        val store = FakeStore("""[{"mediaId":9,"uri":"content://x","name":"a.jpg","size":1,""" +
+            """"mimeType":"image/jpeg","status":"Queued","queuedAt":1}]""")
+        val queue = queue(store)
+        queue.hydrate()
+        queue.adoptOwner("user-a")
+
+        assertEquals(listOf(9L), queue.entries.value.map { it.mediaId })
+    }
+
+    @Test
     fun `remove takes one item out of the queue`() = runTest {
         val queue = queue()
         queue.hydrate()

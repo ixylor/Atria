@@ -74,6 +74,19 @@ interface QueueStore {
     suspend fun save(json: String)
 }
 
+/**
+ * What actually gets persisted: the queue plus whose it is.
+ *
+ * The owner is stored with the entries rather than beside them so the two can
+ * never disagree — a queue that outlived the account it was built under is
+ * exactly the state this exists to make impossible.
+ */
+@Serializable
+private data class QueueDocument(
+    val ownerId: String? = null,
+    val entries: List<QueueEntry> = emptyList(),
+)
+
 private val Context.backupDataStore: DataStore<Preferences> by
     preferencesDataStore(name = "backup_queue")
 
@@ -108,6 +121,7 @@ class BackupQueue(
     private val entriesSerializer = ListSerializer(QueueEntry.serializer())
     private val mutex = Mutex()
     private var hydrated = false
+    private var ownerId: String? = null
 
     private val _entries = MutableStateFlow<List<QueueEntry>>(emptyList())
     val entries: StateFlow<List<QueueEntry>> = _entries.asStateFlow()
@@ -117,6 +131,32 @@ class BackupQueue(
      * touches the store.
      */
     suspend fun hydrate() = mutex.withLock { ensureHydrated() }
+
+    /**
+     * Binds the queue to the signed-in account, emptying it if it belonged to
+     * someone else.
+     *
+     * This is the whole reason the queue records an owner. Without it, photos
+     * queued by one person would be uploaded into the next person's v-drive by
+     * a worker that has no idea the account changed — the files would land in
+     * the wrong library, under the wrong name, and there is no undo for that.
+     *
+     * A queue with no owner is adopted rather than discarded: it was written
+     * before owners existed, so there is only one account it can belong to, and
+     * throwing it away would lose work for no safety gain.
+     */
+    suspend fun adoptOwner(userId: String) {
+        mutex.withLock {
+            ensureHydrated()
+            if (ownerId == userId) return@withLock
+
+            val foreign = ownerId != null
+            ownerId = userId
+            val next = if (foreign) emptyList() else _entries.value
+            store.save(json.encodeToString(QueueDocument.serializer(), QueueDocument(userId, next)))
+            _entries.value = next
+        }
+    }
 
     suspend fun enqueue(
         mediaId: Long,
@@ -258,7 +298,9 @@ class BackupQueue(
             if (next == _entries.value) return@withLock
             // Persist before publishing: a process killed between the two must
             // come back to the state the UI last showed, not to one it never did.
-            store.save(json.encodeToString(entriesSerializer, next))
+            store.save(
+                json.encodeToString(QueueDocument.serializer(), QueueDocument(ownerId, next))
+            )
             _entries.value = next
         }
     }
@@ -268,10 +310,20 @@ class BackupQueue(
         if (hydrated) return
         hydrated = true
         val raw = store.load() ?: return
+
         // A queue file that cannot be parsed must not make the app unusable
         // until it is reinstalled. Losing the queue is recoverable; refusing to
         // start is not.
-        _entries.value =
-            runCatching { json.decodeFromString(entriesSerializer, raw) }.getOrDefault(emptyList())
+        val document =
+            runCatching { json.decodeFromString(QueueDocument.serializer(), raw) }
+                .recoverCatching {
+                    // The pre-owner format was a bare array. Read it so an
+                    // upgrade mid-backup does not silently drop the queue.
+                    QueueDocument(null, json.decodeFromString(entriesSerializer, raw))
+                }
+                .getOrDefault(QueueDocument())
+
+        ownerId = document.ownerId
+        _entries.value = document.entries
     }
 }

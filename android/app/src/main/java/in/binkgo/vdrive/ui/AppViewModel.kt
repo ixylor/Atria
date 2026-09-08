@@ -8,6 +8,7 @@ import `in`.binkgo.vdrive.auth.LoginPoll
 import `in`.binkgo.vdrive.auth.SessionRepository
 import `in`.binkgo.vdrive.auth.SignedInUser
 import `in`.binkgo.vdrive.auth.TelegramLoginRepository
+import `in`.binkgo.vdrive.backup.BackupScheduler
 import `in`.binkgo.vdrive.drive.ManifestRepository
 import `in`.binkgo.vdrive.drive.ManifestSummary
 import kotlinx.coroutines.Job
@@ -61,6 +62,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _state.value = AppUiState.Loading
             val user = session.current()
             if (user == null) _state.value = AppUiState.SignedOut() else loadDrive(user)
+        }
+    }
+
+    /**
+     * Ends the session and hands the device back.
+     *
+     * Order matters. Outstanding backup work is stopped and discarded *before*
+     * the session goes, because a worker that outlived the sign-out would keep
+     * uploading this account's photos — and once the next person signs in, it
+     * would upload them into their v-drive instead.
+     *
+     * The local half never depends on the server call succeeding. Being unable
+     * to reach the server must not trap someone in an account on their own
+     * phone.
+     */
+    fun signOut() {
+        pollJob?.cancel()
+        viewModelScope.launch {
+            _state.value = AppUiState.Loading
+
+            BackupScheduler.cancel(getApplication())
+            AppGraph.backupQueue(getApplication()).clearPending()
+            AppGraph.backupProgress().clear()
+
+            session.signOut()
+            api.clearCookies()
+
+            _state.value = AppUiState.SignedOut()
         }
     }
 

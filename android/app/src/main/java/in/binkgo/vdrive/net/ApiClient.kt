@@ -62,6 +62,16 @@ class ApiClient(
     var baseUrl: String = baseUrl
         private set
 
+    /**
+     * Forgets the session cookie.
+     *
+     * Signing out has to work even when the server cannot be reached, so the
+     * local half is separate from the server call rather than conditional on
+     * it. Otherwise a bad address would leave someone stuck in an account on
+     * their own device.
+     */
+    fun clearCookies() = cookieJar.clear()
+
     private val http =
         OkHttpClient.Builder()
             .cookieJar(cookieJar)

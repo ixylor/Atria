@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +72,7 @@ fun ProfileScreen(
     serverUrl: String,
     onRetryFailed: () -> Unit,
     onCancelAll: () -> Unit,
+    onSignOut: () -> Unit,
     onServerUrlChange: (String) -> Unit,
     onServerUrlReset: () -> Unit,
     padding: PaddingValues,
@@ -111,6 +113,43 @@ fun ProfileScreen(
             serverUrl = serverUrl,
             onServerUrlChange = onServerUrlChange,
             onServerUrlReset = onServerUrlReset,
+        )
+
+        SignOut(onSignOut = onSignOut, outstanding = gallery.uploadingCount + gallery.queued)
+    }
+}
+
+/**
+ * Last on the page, and quiet.
+ *
+ * Signing out is rare and destructive enough to warrant naming its consequence
+ * rather than assuming it is understood: it ends the session on this phone and
+ * drops anything still waiting to back up. Files already in v-drive are
+ * untouched, which is the part worth saying out loud — otherwise "you will lose
+ * the queue" reads as "you will lose your photos".
+ */
+@Composable
+private fun SignOut(onSignOut: () -> Unit, outstanding: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton(
+            onClick = onSignOut,
+            colors =
+                ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
+        ) {
+            Text("Sign out")
+        }
+        Text(
+            if (outstanding > 0) {
+                "Ends this session and drops the $outstanding still waiting to back up. " +
+                    "Anything already in v-drive stays there."
+            } else {
+                "Ends this session on this phone. Anything already in v-drive stays there."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
