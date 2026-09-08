@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/lib/telegram/client", () => ({
   sendMessage: vi.fn().mockResolvedValue({ message_id: 1 }),
@@ -8,8 +8,17 @@ vi.mock("@/lib/auth", () => ({
   auth: { api: { telegramBind: vi.fn().mockResolvedValue({ bound: true }) } },
 }))
 
+vi.mock("@/lib/onboarding/repository", () => ({
+  findUserIdByTelegramId: vi.fn(),
+  findChannelOwner: vi.fn(),
+  upsertOwnedChannel: vi.fn(),
+}))
+
 const { sendMessage } = await import("@/lib/telegram/client")
 const { auth } = await import("@/lib/auth")
+const { findUserIdByTelegramId, findChannelOwner, upsertOwnedChannel } = await import(
+  "@/lib/onboarding/repository"
+)
 const { POST } = await import("./route")
 
 function webhookRequest(update: unknown, secret: string | null = "test-webhook-secret") {
@@ -21,6 +30,17 @@ function webhookRequest(update: unknown, secret: string | null = "test-webhook-s
     body: JSON.stringify(update),
   })
 }
+
+beforeEach(() => {
+  vi.mocked(findUserIdByTelegramId).mockResolvedValue("user-1")
+  vi.mocked(findChannelOwner).mockResolvedValue(undefined)
+  vi.mocked(upsertOwnedChannel).mockResolvedValue({
+    id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    chatId: "-1001234567890",
+    title: "Vault",
+    selected: false,
+  })
+})
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -115,5 +135,69 @@ describe("resilience", () => {
 
     expect(response.status).toBe(200)
     expect(auth.api.telegramBind).toHaveBeenCalled()
+  })
+})
+
+describe("my_chat_member", () => {
+  function promotion(overrides: Record<string, unknown> = {}) {
+    return {
+      my_chat_member: {
+        chat: { id: -1001234567890, type: "channel", title: "Vault" },
+        from: { id: 42, username: "vikas" },
+        new_chat_member: { status: "administrator", can_post_messages: true },
+        ...overrides,
+      },
+    }
+  }
+
+  it("records the channel against the user who added the bot", async () => {
+    const response = await POST(webhookRequest(promotion()))
+
+    expect(response.status).toBe(200)
+    expect(findUserIdByTelegramId).toHaveBeenCalledWith("42")
+    expect(upsertOwnedChannel).toHaveBeenCalledWith({
+      ownerId: "user-1",
+      chatId: "-1001234567890",
+      title: "Vault",
+    })
+    expect(auth.api.telegramBind).not.toHaveBeenCalled()
+  })
+
+  // Anyone may add a public bot to their channel; only v-drive users get a row.
+  it("ignores a promotion by a Telegram account with no v-drive user", async () => {
+    vi.mocked(findUserIdByTelegramId).mockResolvedValue(null)
+
+    expect((await POST(webhookRequest(promotion()))).status).toBe(200)
+    expect(upsertOwnedChannel).not.toHaveBeenCalled()
+  })
+
+  // Re-pointing would silently move the existing owner's uploads elsewhere.
+  it("leaves a channel already owned by someone else alone", async () => {
+    vi.mocked(findChannelOwner).mockResolvedValue("user-2")
+
+    expect((await POST(webhookRequest(promotion()))).status).toBe(200)
+    expect(upsertOwnedChannel).not.toHaveBeenCalled()
+  })
+
+  it("ignores a promotion that carries no post rights", async () => {
+    const response = await POST(
+      webhookRequest(
+        promotion({ new_chat_member: { status: "administrator", can_post_messages: false } }),
+      ),
+    )
+
+    expect(response.status).toBe(200)
+    expect(upsertOwnedChannel).not.toHaveBeenCalled()
+  })
+
+  it("still answers 200 when the write fails, so Telegram stops retrying", async () => {
+    vi.mocked(upsertOwnedChannel).mockRejectedValue(new Error("connection terminated"))
+
+    expect((await POST(webhookRequest(promotion()))).status).toBe(200)
+  })
+
+  it("still requires the webhook secret", async () => {
+    expect((await POST(webhookRequest(promotion(), null))).status).toBe(401)
+    expect(upsertOwnedChannel).not.toHaveBeenCalled()
   })
 })
