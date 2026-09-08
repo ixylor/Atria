@@ -1,6 +1,7 @@
 package `in`.binkgo.vdrive.ui
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +32,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import `in`.binkgo.vdrive.R
 import `in`.binkgo.vdrive.auth.SignedInUser
 import `in`.binkgo.vdrive.drive.ManifestSummary
+import `in`.binkgo.vdrive.media.Album
 import `in`.binkgo.vdrive.ui.gallery.GalleryState
 import `in`.binkgo.vdrive.ui.settings.QrScan
 import `in`.binkgo.vdrive.ui.settings.serverUrlFromScan
@@ -72,6 +76,9 @@ fun ProfileScreen(
     serverUrl: String,
     onRetryFailed: () -> Unit,
     onCancelAll: () -> Unit,
+    onAutoBackupEnabledChange: (Boolean) -> Unit,
+    onAutoBackupWifiOnlyChange: (Boolean) -> Unit,
+    onAutoBackupFolderToggle: (Long) -> Unit,
     onSignOut: () -> Unit,
     onServerUrlChange: (String) -> Unit,
     onServerUrlReset: () -> Unit,
@@ -102,6 +109,13 @@ fun ProfileScreen(
 
         BackupPanel(gallery = gallery, onRetryFailed = onRetryFailed, onCancelAll = onCancelAll)
 
+        AutoBackupPanel(
+            gallery = gallery,
+            onEnabledChange = onAutoBackupEnabledChange,
+            onWifiOnlyChange = onAutoBackupWifiOnlyChange,
+            onFolderToggle = onAutoBackupFolderToggle,
+        )
+
         Column {
             SectionLabel("In v-drive")
             FactRow("Files", summary.fileCount.toString())
@@ -115,7 +129,7 @@ fun ProfileScreen(
             onServerUrlReset = onServerUrlReset,
         )
 
-        SignOut(onSignOut = onSignOut, outstanding = gallery.uploadingCount + gallery.queued)
+        SignOut(onSignOut = onSignOut, outstanding = gallery.outstandingCount)
     }
 }
 
@@ -163,7 +177,7 @@ private fun SignOut(onSignOut: () -> Unit, outstanding: Int) {
  */
 @Composable
 private fun BackupPanel(gallery: GalleryState, onRetryFailed: () -> Unit, onCancelAll: () -> Unit) {
-    val outstanding = gallery.uploadingCount + gallery.queued
+    val outstanding = gallery.outstandingCount
 
     Column(
         Modifier.fillMaxWidth()
@@ -381,4 +395,118 @@ private fun formatBytes(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)
     if (mb >= 1) return "%.1f MB".format(mb)
     return "%d KB".format(bytes / 1024)
+}
+
+/**
+ * Auto backup: the switch, the network choice, and which folders it watches.
+ *
+ * The folder list is drawn only once auto backup is on. Off, the folders
+ * answer a question nobody asked, and ticked folders beside a switch that is
+ * off read as a promise the app is not keeping.
+ */
+@Composable
+private fun AutoBackupPanel(
+    gallery: GalleryState,
+    onEnabledChange: (Boolean) -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit,
+    onFolderToggle: (Long) -> Unit,
+) {
+    val settings = gallery.autoBackup
+
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SwitchRow(
+            title = "Back up automatically",
+            subtitle =
+                if (settings.enabled) "New photos in the folders below go up on their own"
+                else "New photos are only backed up when you pick them",
+            checked = settings.enabled,
+            onChange = onEnabledChange,
+        )
+
+        if (!settings.enabled) return@Column
+
+        SwitchRow(
+            title = "Wi-Fi only",
+            subtitle =
+                if (settings.wifiOnly) "Waits for Wi-Fi before uploading"
+                else "Will use mobile data — this can be expensive",
+            checked = settings.wifiOnly,
+            onChange = onWifiOnlyChange,
+        )
+
+        Text(
+            "Folders to back up",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+        )
+
+        if (gallery.albums.isEmpty()) {
+            Text(
+                "No folders found on this device yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@Column
+        }
+
+        // Called out rather than left to look like a configuration the user
+        // meant: nothing is being backed up, and the switch above says the
+        // opposite.
+        if (settings.folderIds.isEmpty()) {
+            Text(
+                "Pick at least one folder — nothing is being backed up yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        gallery.albums.forEach { album -> FolderRow(album, settings.folderIds, onFolderToggle) }
+    }
+}
+
+@Composable
+private fun FolderRow(album: Album, chosen: Set<Long>, onToggle: (Long) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onToggle(album.id) }.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(album.name, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                if (album.count == 1) "1 item" else "${album.count} items",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Checkbox(checked = album.id in chosen, onCheckedChange = { onToggle(album.id) })
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }

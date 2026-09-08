@@ -69,6 +69,16 @@ class MediaStoreRepository(private val context: Context) {
          * effectively instant.
          */
         const val PAGE_SIZE = 120
+
+        /**
+         * How many items one automatic sweep will look at per folder.
+         *
+         * A bound on memory and on cursor work, not on what gets backed up:
+         * MediaStore returns newest first, so a folder larger than this is
+         * covered over successive runs as the newest items become backed up
+         * and stop being candidates.
+         */
+        const val AUTO_SCAN_CAP = 2_000
     }
 
     private val collection: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
@@ -102,6 +112,31 @@ class MediaStoreRepository(private val context: Context) {
      * the end of the collection — and treating it that way would silently
      * truncate the gallery.
      */
+    /**
+     * Every item in one folder, paged through to the end.
+     *
+     * For the automatic sweep, which must consider the whole folder rather
+     * than the first screenful — a photo taken while the app was closed can
+     * sit anywhere in it. [AUTO_SCAN_CAP] bounds the work: a folder larger
+     * than that is swept newest-first over successive runs rather than held
+     * in memory all at once.
+     */
+    suspend fun allIn(bucketId: Long, cap: Int = AUTO_SCAN_CAP): List<LocalMedia> {
+        val collected = ArrayList<LocalMedia>()
+        var offset = 0
+
+        while (collected.size < cap) {
+            val page = page(offset, PAGE_SIZE, bucketId)
+            collected += page.items
+            if (!page.hasMore) break
+            // Advance by the page size, not by items returned: skipped rows
+            // (a zero-byte file, a null name) would otherwise make the offset
+            // drift backwards and re-read the same rows forever.
+            offset += PAGE_SIZE
+        }
+
+        return if (collected.size > cap) collected.subList(0, cap).toList() else collected
+    }
     suspend fun page(offset: Int, limit: Int = PAGE_SIZE, bucketId: Long? = null): MediaPage =
         withContext(Dispatchers.IO) {
             val items = ArrayList<LocalMedia>(limit)

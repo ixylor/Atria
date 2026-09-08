@@ -5,6 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import `in`.binkgo.vdrive.AppGraph
 import `in`.binkgo.vdrive.backup.ActiveUpload
+import `in`.binkgo.vdrive.backup.AutoBackupSettings
+import `in`.binkgo.vdrive.backup.AutoBackupStore
+import `in`.binkgo.vdrive.backup.AutoBackupWorker
 import `in`.binkgo.vdrive.backup.BackupIndex
 import `in`.binkgo.vdrive.backup.BackupScheduler
 import `in`.binkgo.vdrive.backup.QueueEntry
@@ -14,10 +17,13 @@ import `in`.binkgo.vdrive.media.Album
 import `in`.binkgo.vdrive.media.LocalMedia
 import `in`.binkgo.vdrive.media.MediaPermissions
 import `in`.binkgo.vdrive.media.MediaStoreRepository
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -62,12 +68,22 @@ data class GalleryState(
      * queue keep working inside an album without a second copy of any of them.
      */
     val albumFilter: Album? = null,
+    /** What auto backup has been told to do. Defaults to off. */
+    val autoBackup: AutoBackupSettings = AutoBackupSettings.Default,
 ) {
     val selectionMode: Boolean
         get() = selected.isNotEmpty()
 
-    /** Counts the profile tab reports, so it does not re-derive them itself. */
-    val uploadingCount: Int
+    /**
+     * Everything not yet finished: waiting and in flight together.
+     *
+     * The single tally every badge and warning reads. It is not a sum of two
+     * counts because there are not two disjoint counts to add - [tilesFrom]
+     * projects Queued and Uploading onto the same [TileState.Uploading], so
+     * adding [queued] on top charged every waiting item twice and a five-photo
+     * selection showed a badge of ten.
+     */
+    val outstandingCount: Int
         get() = tiles.values.count { it is TileState.Uploading }
 
     val failedCount: Int
@@ -133,21 +149,34 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     private val mediaStore = MediaStoreRepository(application)
     private val queue = AppGraph.backupQueue(application)
     private val progress = AppGraph.backupProgress()
+    private val autoBackupStore = AutoBackupStore(application)
 
     /** Everything the gallery owns itself. Backup state is merged in below. */
     private val local = MutableStateFlow(GalleryState())
 
     val state: StateFlow<GalleryState> =
-        combine(local, queue.entries, progress.active) { base, entries, active ->
+        combine(local, queue.entries, progress.active, autoBackupStore.settings) {
+                base,
+                entries,
+                active,
+                autoBackup ->
                 base.copy(
                     tiles = tilesFrom(entries, active),
                     queued = entries.count { it.status == QueueStatus.Queued },
+                    autoBackup = autoBackup,
                 )
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, GalleryState())
 
     init {
         viewModelScope.launch {
+            // WorkManager keeps its own schedule across restarts, but not
+            // across a reinstall or "clear data" — and a user who left auto
+            // backup on expects it still on. KEEP makes re-asking free.
+            if (autoBackupStore.settings.first().enabled) {
+                AutoBackupWorker.ensureScheduled(getApplication())
+            }
+
             // So a relaunch shows outstanding work before the user touches
             // anything — which is the entire point of persisting the queue.
             queue.hydrate()
@@ -181,6 +210,48 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
      */
     fun onSignedInUserChanged(userId: String) {
         viewModelScope.launch { queue.adoptOwner(userId) }
+    }
+
+    // --- Auto backup -----------------------------------------------------
+
+    /**
+     * Turning it on schedules the periodic sweep and runs one immediately,
+     * so the switch produces a visible result rather than nothing for six
+     * hours. Turning it off cancels the sweep but leaves whatever is already
+     * queued alone — the user switched off *automatic* backups, not the
+     * uploads they can see in progress.
+     */
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            autoBackupStore.setEnabled(enabled)
+            if (enabled) {
+                AutoBackupWorker.ensureScheduled(getApplication())
+                sweepNow()
+            } else {
+                AutoBackupWorker.cancel(getApplication())
+            }
+        }
+    }
+
+    fun setAutoBackupWifiOnly(wifiOnly: Boolean) {
+        viewModelScope.launch { autoBackupStore.setWifiOnly(wifiOnly) }
+    }
+
+    /**
+     * Adding a folder sweeps straight away. Waiting would leave the user
+     * looking at a folder they just chose with nothing happening to it.
+     */
+    fun toggleAutoBackupFolder(folderId: Long) {
+        viewModelScope.launch {
+            autoBackupStore.toggleFolder(folderId)
+            if (state.value.autoBackup.enabled) sweepNow()
+        }
+    }
+
+    /** One immediate pass, on top of the periodic schedule. */
+    private fun sweepNow() {
+        WorkManager.getInstance(getApplication<Application>().applicationContext)
+            .enqueue(OneTimeWorkRequestBuilder<AutoBackupWorker>().build())
     }
 
     fun onPermissionResult(granted: Boolean) {

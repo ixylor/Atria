@@ -65,11 +65,29 @@ object BackupScheduler {
             .cancelUniqueWork(BackupWorker.UNIQUE_NAME)
     }
 
-    fun ensureRunning(context: Context) {
+    /**
+     * [network] is the user's Wi-Fi-only choice, translated. It is a
+     * parameter rather than a setting read in here so this object stays free
+     * of DataStore and can be called from a worker that has already loaded
+     * the settings for its own reasons.
+     *
+     * Note what the constraint does and does not do: WorkManager will not
+     * *start* a run on a metered connection under [RequiredNetwork.Unmetered],
+     * and stops one that is running if the phone leaves Wi-Fi. Chunks already
+     * sent stay on the server, so the resumed run picks up where it left off
+     * rather than re-spending the allowance it was protecting.
+     */
+    fun ensureRunning(context: Context, network: RequiredNetwork = RequiredNetwork.Any) {
+        val required =
+            when (network) {
+                RequiredNetwork.Unmetered -> NetworkType.UNMETERED
+                RequiredNetwork.Any -> NetworkType.CONNECTED
+            }
+
         val request =
             OneTimeWorkRequestBuilder<BackupWorker>()
                 .setConstraints(
-                    Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+                    Constraints.Builder().setRequiredNetworkType(required).build()
                 )
                 // Matches the uploader's own retry curve rather than fighting
                 // it: by the time WorkManager retries, ChunkedUploader has

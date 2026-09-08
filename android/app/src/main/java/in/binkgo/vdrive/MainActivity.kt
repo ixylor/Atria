@@ -31,6 +31,9 @@ import `in`.binkgo.vdrive.ui.AppViewModel
 import `in`.binkgo.vdrive.ui.HomeShell
 import `in`.binkgo.vdrive.ui.Tab
 import `in`.binkgo.vdrive.ui.albums.AlbumsScreen
+import `in`.binkgo.vdrive.ui.drive.RemoteGalleryScreen
+import `in`.binkgo.vdrive.ui.drive.RemoteGalleryViewModel
+import `in`.binkgo.vdrive.ui.drive.RemoteViewer
 import `in`.binkgo.vdrive.ui.ProfileScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryViewModel
@@ -43,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
     private val gallery: GalleryViewModel by viewModels()
     private val onboarding: OnboardingViewModel by viewModels()
+    private val remoteGallery: RemoteGalleryViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,6 +57,7 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsState()
                 val link by viewModel.openLink.collectAsState()
                 val galleryState by gallery.state.collectAsState()
+                val remoteState by remoteGallery.state.collectAsState()
 
                 // The viewer paints the whole window black, status bar
                 // included, so its icons have to be light there whatever the
@@ -197,8 +202,7 @@ class MainActivity : ComponentActivity() {
                                 HomeShell(
                                     tab = tab,
                                     onTabChange = { tab = it },
-                                    uploadingCount = galleryState.uploadingCount,
-                                    queuedCount = galleryState.queued,
+                                    outstandingCount = galleryState.outstandingCount,
                                     home = { padding ->
                                         GalleryScreen(
                                             state = galleryState,
@@ -221,6 +225,22 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onOpen = gallery::open,
                                             onClearAlbum = gallery::clearAlbum,
+                                            padding = padding,
+                                        )
+                                    },
+                                    drive = { padding ->
+                                        // Read on first show rather than at
+                                        // launch: a user who never opens this
+                                        // tab should not pay for the request,
+                                        // and the drive can change while the
+                                        // app is open.
+                                        LaunchedEffect(Unit) {
+                                            if (!remoteState.loadedOnce) remoteGallery.refresh()
+                                        }
+                                        RemoteGalleryScreen(
+                                            state = remoteState,
+                                            onLoadMore = remoteGallery::loadMore,
+                                            onOpen = remoteGallery::open,
                                             padding = padding,
                                         )
                                     },
@@ -251,6 +271,12 @@ class MainActivity : ComponentActivity() {
                                                 gallery.retryFailed()
                                             },
                                             onCancelAll = gallery::cancelAllBackups,
+                                            onAutoBackupEnabledChange =
+                                                gallery::setAutoBackupEnabled,
+                                            onAutoBackupWifiOnlyChange =
+                                                gallery::setAutoBackupWifiOnly,
+                                            onAutoBackupFolderToggle =
+                                                gallery::toggleAutoBackupFolder,
                                             onSignOut = viewModel::signOut,
                                             onServerUrlChange = { url ->
                                                 AppGraph.setServerUrl(this@MainActivity, url)
@@ -264,6 +290,17 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                 )
+
+                                // Drawn over the shell rather than in place of
+                                // it, so closing the viewer returns to the same
+                                // tab at the same scroll position.
+                                remoteState.viewing?.let { item ->
+                                    RemoteViewer(
+                                        item = item,
+                                        previewUrl = remoteState.previewUrl(item),
+                                        onClose = remoteGallery::closeViewer,
+                                    )
+                                }
                             }
                         },
                     )

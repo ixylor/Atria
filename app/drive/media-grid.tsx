@@ -11,7 +11,7 @@ import {
   SoundOutlined,
   VideoCameraOutlined,
 } from "@ant-design/icons"
-import { Empty, Typography } from "antd"
+import { Checkbox, Empty, Typography } from "antd"
 import type { DriveEntry } from "@/lib/drive/list"
 import { formatBytes } from "@/lib/format"
 import { DownloadButton } from "./download-button"
@@ -104,16 +104,83 @@ function Tile({ entry }: { entry: DriveEntry }) {
   }
 }
 
-export function MediaGrid({ entries }: { entries: DriveEntry[] }) {
+/**
+ * Selection is a wrapper rather than a prop threaded through all three tile
+ * kinds. The tiles keep knowing nothing about albums, and the overlay lands in
+ * the same place whatever is underneath it.
+ *
+ * Folders are not selectable: an album holds photos, and a folder is a place
+ * rather than a thing to put in one.
+ */
+function SelectableTile({
+  entry,
+  selected,
+  onToggle,
+}: {
+  entry: DriveEntry
+  selected: boolean
+  onToggle: (id: string) => void
+}) {
+  if (entry.kind === "folder") return <Tile entry={entry} />
+
+  return (
+    <div
+      role="checkbox"
+      aria-checked={selected}
+      aria-label={entry.name}
+      tabIndex={0}
+      onClick={() => onToggle(entry.id)}
+      onKeyDown={(event) => {
+        if (event.key === " " || event.key === "Enter") {
+          event.preventDefault()
+          onToggle(entry.id)
+        }
+      }}
+      className={`relative cursor-pointer rounded-lg transition-shadow ${
+        selected ? "shadow-[0_0_0_3px_var(--color-blue-500)]" : "hover:shadow-[0_0_0_2px_rgba(0,0,0,0.15)]"
+      }`}
+    >
+      <div className="pointer-events-none">
+        <Tile entry={entry} />
+      </div>
+      <span className="absolute left-2 top-2 rounded bg-white/90 p-0.5 leading-none shadow-sm">
+        <Checkbox checked={selected} tabIndex={-1} />
+      </span>
+    </div>
+  )
+}
+
+/**
+ * [selection] absent means the grid is in its ordinary browsing mode, where a
+ * tile is a thing to look at and download. Passing it turns every file tile
+ * into a checkbox. One component rather than two so the layout, the lazy
+ * loading and the placeholder rules cannot drift between the two modes.
+ */
+export function MediaGrid({
+  entries,
+  selection,
+}: {
+  entries: DriveEntry[]
+  selection?: { selected: Set<string>; onToggle: (id: string) => void }
+}) {
   if (entries.length === 0) {
     return <Empty description="Nothing here yet — drop a file above." />
   }
 
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
-      {entries.map((entry) => (
-        <Tile key={entry.id} entry={entry} />
-      ))}
+      {entries.map((entry) =>
+        selection ? (
+          <SelectableTile
+            key={entry.id}
+            entry={entry}
+            selected={selection.selected.has(entry.id)}
+            onToggle={selection.onToggle}
+          />
+        ) : (
+          <Tile key={entry.id} entry={entry} />
+        ),
+      )}
     </div>
   )
 }

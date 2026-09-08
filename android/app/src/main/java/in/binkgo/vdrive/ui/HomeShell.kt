@@ -25,17 +25,19 @@ import `in`.binkgo.vdrive.R
 enum class Tab {
     Home,
     Albums,
+    /** What is on the server, as opposed to Home, which is what is on the phone. */
+    Drive,
     Profile,
 }
 
 /**
- * The signed-in shell: three bottom tabs over one screen each.
+ * The signed-in shell: four bottom tabs over one screen each.
  *
  * The tab is hoisted rather than remembered here, because opening an album has
  * to move the user to the photo grid — an album is a filter on that grid, not a
  * screen of its own, so the navigation and the filter must be set together.
  *
- * All three tabs read the same `GalleryViewModel`, which is why the badge can
+ * The first three tabs read the same `GalleryViewModel`, which is why the badge can
  * show live upload progress while the user is looking at another tab: the work
  * is owned by the view model and the backup queue, not by whichever screen is
  * composed.
@@ -44,16 +46,15 @@ enum class Tab {
 fun HomeShell(
     tab: Tab,
     onTabChange: (Tab) -> Unit,
-    uploadingCount: Int,
-    queuedCount: Int,
+    outstandingCount: Int,
     home: @Composable (PaddingValues) -> Unit,
     albums: @Composable (PaddingValues) -> Unit,
+    drive: @Composable (PaddingValues) -> Unit,
     profile: @Composable (PaddingValues) -> Unit,
 ) {
-    // What the badge is counting: everything not yet finished. The in-flight
-    // item is not in the queue any more, so queued alone would read "0" during
-    // the last upload and look like nothing was happening.
-    val outstanding = uploadingCount + queuedCount
+    // Everything not yet finished, counted once each. Derived in GalleryState
+    // so the three places that show this number cannot drift apart.
+    val outstanding = outstandingCount
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -83,6 +84,12 @@ fun HomeShell(
                         label = "Albums",
                     )
                     TabItem(
+                        selected = tab == Tab.Drive,
+                        onClick = { onTabChange(Tab.Drive) },
+                        icon = R.drawable.ic_tab_drive,
+                        label = "v-drive",
+                    )
+                    TabItem(
                         selected = tab == Tab.Profile,
                         onClick = { onTabChange(Tab.Profile) },
                         icon = R.drawable.ic_tab_you,
@@ -102,6 +109,7 @@ fun HomeShell(
             when (tab) {
                 Tab.Home -> home(padding)
                 Tab.Albums -> albums(padding)
+                Tab.Drive -> drive(padding)
                 Tab.Profile -> profile(padding)
             }
         }
