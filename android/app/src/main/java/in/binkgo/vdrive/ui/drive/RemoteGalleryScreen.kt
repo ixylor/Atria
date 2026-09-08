@@ -40,6 +40,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Scale
 import `in`.binkgo.vdrive.drive.RemoteMedia
+import `in`.binkgo.vdrive.ui.dayLabel
+import `in`.binkgo.vdrive.ui.groupByDay
 import `in`.binkgo.vdrive.ui.theme.VDriveBrand
 
 /**
@@ -77,6 +79,16 @@ fun RemoteGalleryScreen(
     }
     LaunchedEffect(grid) { snapshotFlow { nearEnd }.collect { if (it) onLoadMore() } }
 
+    // The same grouping the camera roll uses, so the two grids one tap apart
+    // read as one app. Items with an unparseable stamp fall into their own
+    // section rather than being dropped.
+    val sections =
+        remember(state.items) {
+            groupByDay(state.items, millisOf = { it.createdAtMillis ?: 0L }) { millis ->
+                if (millis == 0L) "Undated" else dayLabel(millis)
+            }
+        }
+
     if (!state.loadedOnce && state.loading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
@@ -108,13 +120,25 @@ fun RemoteGalleryScreen(
         contentPadding = PaddingValues(bottom = 14.dp + padding.calculateBottomPadding()),
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(state.items, key = { it.id }) { item ->
-            RemoteTile(
-                url = state.previewUrl(item),
-                item = item,
-                selected = state.selected?.contains(item.id),
-                onOpen = { onOpen(item) },
-            )
+        sections.forEach { (day, items) ->
+            item(key = "header-$day", span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    day,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier =
+                        Modifier.padding(start = 18.dp, end = 14.dp, top = 22.dp, bottom = 8.dp),
+                )
+            }
+
+            items(items, key = { it.id }) { item ->
+                RemoteTile(
+                    url = state.previewUrl(item),
+                    item = item,
+                    selected = state.selected?.contains(item.id),
+                    onOpen = { onOpen(item) },
+                )
+            }
         }
 
         if (state.isEmpty) {

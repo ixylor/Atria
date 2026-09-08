@@ -5,7 +5,7 @@
  * neither the "@/" path alias nor TypeScript stripping; duplicating a dozen
  * lines of fetch is cheaper than making an ops script depend on a resolver.
  *
- * Usage: pnpm telegram:setup https://your-tunnel-or-domain
+ * Usage: pnpm telegram:setup https://v-drive-eight.vercel.app
  */
 import { config } from "dotenv"
 config({ path: ".env.local", quiet: true })
@@ -35,8 +35,9 @@ async function callTelegram(method, payload) {
 
 /**
  * Reports what Telegram currently believes about the webhook. This is the
- * first thing to check when deliveries stop — on ngrok's free tier the tunnel
- * URL changes every restart while Telegram keeps posting to the old one.
+ * first thing to check when deliveries stop: the webhook is a single global
+ * setting on the bot, so pointing it at one environment leaves every other
+ * one silently receiving nothing.
  */
 async function showInfo() {
   required("TELEGRAM_BOT_TOKEN", TELEGRAM_BOT_TOKEN)

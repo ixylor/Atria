@@ -337,6 +337,7 @@ class MainActivity : ComponentActivity() {
                                     RemoteViewer(
                                         item = item,
                                         previewUrl = remoteState.previewUrl(item),
+                                        original = remoteState.original,
                                         onClose = remoteGallery::closeViewer,
                                     )
                                 }

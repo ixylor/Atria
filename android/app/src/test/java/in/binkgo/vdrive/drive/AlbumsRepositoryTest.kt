@@ -146,9 +146,10 @@ class AlbumsRepositoryTest {
             code = 201,
         )
 
-        val created = repository.create("Goa", listOf("n1", "n2"))!!
+        val created = repository.create("Goa", listOf("n1", "n2"))
 
-        assertEquals("a1", created.id)
+        assertTrue("$created", created is CreateAlbumResult.Created)
+        assertEquals("a1", (created as CreateAlbumResult.Created).album.id)
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/api/albums", request.path)
@@ -159,10 +160,36 @@ class AlbumsRepositoryTest {
 
     /** The server answers 409 for a name the owner already used. */
     @Test
-    fun `answers null when the name is taken`() = runTest {
+    fun `reports a name clash as a name clash`() = runTest {
         respond("""{"error":"name-taken"}""", code = 409)
 
-        assertNull(repository.create("Goa", listOf("n1")))
+        assertEquals(CreateAlbumResult.NameTaken, repository.create("Goa", listOf("n1")))
+    }
+
+    /**
+     * The bug this replaced: every failure was folded into one null and the
+     * UI called all of them "name taken", so a 500 sent the user off
+     * renaming an album that was never going to save.
+     */
+    @Test
+    fun `does not call a server fault a name clash`() = runTest {
+        respond("""{"error":"boom"}""", code = 500)
+
+        assertEquals(CreateAlbumResult.Failed(500), repository.create("Goa", listOf("n1")))
+    }
+
+    @Test
+    fun `does not call an expired session a name clash`() = runTest {
+        respond("""{"error":"unauthorized"}""", code = 401)
+
+        assertEquals(CreateAlbumResult.Failed(401), repository.create("Goa", listOf("n1")))
+    }
+
+    @Test
+    fun `treats a success body it cannot parse as a failure, not a creation`() = runTest {
+        respond("not json", code = 201)
+
+        assertEquals(CreateAlbumResult.Failed(201), repository.create("Goa", listOf("n1")))
     }
 
     // --- Sharing ---------------------------------------------------------

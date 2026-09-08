@@ -125,6 +125,29 @@ class ApiClient(
         execute(Request.Builder().url(baseUrl + path).post(body.toRequestBody(JSON)).build())
 
     /**
+     * GETs raw bytes.
+     *
+     * Separate from [get] because that one decodes to a String, and running
+     * image or file bytes through a UTF-8 decode corrupts them silently — the
+     * call succeeds and the result is unusable.
+     *
+     * Uses the long-timeout client: a 4 MiB chunk over a phone's downlink can
+     * legitimately outlast the 30-second default.
+     */
+    suspend fun getBytes(path: String): ByteArray? =
+        withContext(Dispatchers.IO) {
+            try {
+                upload.newCall(Request.Builder().url(baseUrl + path).get().build()).execute().use {
+                    response ->
+                    if (response.code == 401) cookieJar.clear()
+                    if (response.isSuccessful) response.body?.bytes() else null
+                }
+            } catch (_: IOException) {
+                null
+            }
+        }
+
+    /**
      * DELETE with an optional JSON body.
      *
      * A body on a DELETE is unusual but not wrong, and it is what removing

@@ -44,33 +44,48 @@ openssl rand -hex 32      # TELEGRAM_WEBHOOK_SECRET
 
 ### Registering the webhook
 
-Telegram only delivers webhooks to a public HTTPS URL, so local development
-needs a tunnel:
+Telegram delivers webhooks to one public HTTPS URL, and the deployment is
+that URL:
 
 ```bash
-pnpm dev                                     # terminal 1
-ngrok http 3000                              # terminal 2
-pnpm telegram:setup https://<id>.ngrok-free.app   # terminal 3
+pnpm telegram:setup https://v-drive-eight.vercel.app
 ```
 
 The setup script verifies the token matches `TELEGRAM_BOT_USERNAME`,
-registers the webhook with the secret token, confirms it stuck via
-and `getWebhookInfo`.
+registers the webhook with the secret token, and confirms it stuck via
+`getWebhookInfo`.
 
-**Keep using `http://localhost:3000` in your browser** — only Telegram needs
-the tunnel. The login flow is inbound-only over the public URL: the browser
-polls `localhost`, the deep link goes out to `t.me`, and the tunnel carries
-nothing but Telegram's webhook POST. Browsing through the tunnel instead
-would mismatch `BETTER_AUTH_URL` (breaking cookies and origin checks) and,
-on ngrok's free tier, hit the browser interstitial.
+`TELEGRAM_WEBHOOK_SECRET` must be the same value in `.env.local` (which is
+what the script registers) and in the deployment's environment (which is what
+validates each delivery). If they differ, every update is rejected with 401
+and the bot silently does nothing.
 
-So: open `http://localhost:3000`, click **Continue with Telegram**, and tap
-**Start** in the bot.
+**The webhook is a single global setting on the bot.** Pointing it anywhere
+leaves every other environment receiving nothing, which is why local
+development does not get its own tunnel: it would take the webhook away from
+the deployment. Run against the deployment, or give local work a second bot
+from BotFather with its own token.
 
-On ngrok's free tier the URL changes every restart, and Telegram keeps
-posting to the old one. Re-run `pnpm telegram:setup <new-url>` after each
-restart — or use a reserved domain (`ngrok http --url=<your>.ngrok-free.app 3000`)
-and register it once.
+When Telegram login stops working, check this first:
+
+```bash
+pnpm telegram:info
+```
+
+It prints the registered URL, the number of undelivered updates, and the last
+delivery error — which is usually the whole diagnosis.
+
+### Pointing the Android app somewhere else
+
+The app talks to the deployment by default. To aim a build at another server:
+
+```bash
+./gradlew :app:installDebug -Pvdrive.serverUrl=https://example.com
+```
+
+A saved address whose host is a temporary tunnel is ignored at runtime and
+the build default is used instead — those URLs die when the tunnel does, and
+an install still holding one looks broken rather than misconfigured.
 
 ## Commands
 

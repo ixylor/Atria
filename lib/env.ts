@@ -9,7 +9,7 @@ const schema = z.object({
   TELEGRAM_WEBHOOK_SECRET: z.string().min(16, "TELEGRAM_WEBHOOK_SECRET must be at least 16 characters"),
   // Comma-separated extra origins Better Auth should accept browser requests
   // from, on top of BETTER_AUTH_URL. Needed whenever the app is reached at a
-  // host other than its baseURL - an ngrok tunnel, a LAN IP, a preview deploy -
+  // host other than its baseURL - a Vercel preview deploy, a LAN IP -
   // because the origin check 403s any POST whose Origin is not on the list.
   TRUSTED_ORIGINS: z
     .string()

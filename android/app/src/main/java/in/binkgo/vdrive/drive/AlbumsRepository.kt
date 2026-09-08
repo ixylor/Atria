@@ -2,6 +2,7 @@ package `in`.binkgo.vdrive.drive
 
 import `in`.binkgo.vdrive.net.ApiClient
 import `in`.binkgo.vdrive.net.ApiResult
+import `in`.binkgo.vdrive.net.RawResult
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -88,6 +89,20 @@ private data class CreateShareBody(
 
 @Serializable private data class NodeIdsBody(val nodeIds: List<String>)
 
+/** What happened when an album was created. Each case reads differently on screen. */
+sealed interface CreateAlbumResult {
+    data class Created(val album: DriveAlbum) : CreateAlbumResult
+
+    /** The owner already has a live album with this name. */
+    data object NameTaken : CreateAlbumResult
+
+    /** The server answered, but not with success. [status] is worth showing. */
+    data class Failed(val status: Int) : CreateAlbumResult
+
+    /** The request never got an answer at all. */
+    data object Offline : CreateAlbumResult
+}
+
 /**
  * Albums and their shares, over the same endpoints the web uses.
  *
@@ -125,13 +140,26 @@ class AlbumsRepository(private val api: ApiClient) {
         )
     }
 
-    /** Null on failure, including the 409 the server answers for a duplicate name. */
-    suspend fun create(name: String, nodeIds: List<String>): DriveAlbum? {
-        val body =
-            (api.postJson("/api/albums", json.encodeToString(CreateAlbumBody(name, nodeIds)))
-                    as? ApiResult.Ok)
-                ?.body ?: return null
-        return runCatching { json.decodeFromString<CreatedAlbumBody>(body).album }.getOrNull()
+    /**
+     * Creates an album, distinguishing a name clash from everything else.
+     *
+     * This reads the raw status rather than folding every failure into null,
+     * because the two outcomes need different words. Reporting "that name is
+     * taken" for a 500 sent the user off renaming an album that was never
+     * going to save, and hid a real server fault behind a plausible lie.
+     */
+    suspend fun create(name: String, nodeIds: List<String>): CreateAlbumResult {
+        val answer =
+            api.postJsonRaw("/api/albums", json.encodeToString(CreateAlbumBody(name, nodeIds)))
+
+        if (answer !is RawResult.Answered) return CreateAlbumResult.Offline
+        if (answer.status == 409) return CreateAlbumResult.NameTaken
+        if (answer.status !in 200..299) return CreateAlbumResult.Failed(answer.status)
+
+        val album =
+            runCatching { json.decodeFromString<CreatedAlbumBody>(answer.body).album }
+                .getOrNull() ?: return CreateAlbumResult.Failed(answer.status)
+        return CreateAlbumResult.Created(album)
     }
 
     suspend fun addItems(albumId: String, nodeIds: List<String>): Boolean =

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import `in`.binkgo.vdrive.AppGraph
 import `in`.binkgo.vdrive.drive.AlbumDetail
 import `in`.binkgo.vdrive.drive.AlbumsRepository
+import `in`.binkgo.vdrive.drive.CreateAlbumResult
 import `in`.binkgo.vdrive.drive.DriveAlbum
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -189,21 +190,33 @@ class DriveAlbumsViewModel(application: Application) : AndroidViewModel(applicat
 
         _state.update { it.copy(busy = true) }
         viewModelScope.launch {
-            val created = albums.create(name.trim(), nodeIds)
-            _state.update {
-                it.copy(
-                    busy = false,
-                    message =
-                        if (created == null) "Could not create the album — is that name taken?"
-                        else "Album created",
-                )
-            }
-            if (created != null) {
+            val result = albums.create(name.trim(), nodeIds)
+            _state.update { it.copy(busy = false, message = messageFor(result)) }
+
+            if (result is CreateAlbumResult.Created) {
                 onCreated()
                 refresh()
             }
         }
     }
+
+    /**
+     * Says what actually went wrong.
+     *
+     * This used to report "is that name taken?" for every failure, which was
+     * wrong in the one case that mattered: a 500 from the server sent the
+     * user off inventing new names for an album that could never save.
+     */
+    private fun messageFor(result: CreateAlbumResult): String =
+        when (result) {
+            is CreateAlbumResult.Created -> "Album created"
+            is CreateAlbumResult.NameTaken -> "You already have an album called that"
+            is CreateAlbumResult.Offline -> "Could not reach your drive"
+            // The status is included on purpose: it is the difference
+            // between "sign in again" and "this is a bug", and without it a
+            // report of this is unactionable.
+            is CreateAlbumResult.Failed -> "Could not create the album (error ${result.status})"
+        }
 
     /** Consumed by the screen once the share sheet has been launched. */
     fun linkShared() = _state.update { it.copy(linkToShare = null) }

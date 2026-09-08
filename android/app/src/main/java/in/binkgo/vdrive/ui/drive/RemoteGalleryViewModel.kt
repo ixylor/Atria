@@ -12,6 +12,34 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/**
+ * The full-resolution copy of whatever the viewer has open.
+ *
+ * A state rather than a nullable ByteArray because "not fetched yet",
+ * "fetching", and "tried and could not" all look different on screen, and
+ * collapsing them would leave the viewer unable to tell a slow download from
+ * a failed one.
+ */
+sealed interface OriginalState {
+    /** Nothing to fetch — the item is not an image the viewer can show full size. */
+    data object NotApplicable : OriginalState
+
+    data object Loading : OriginalState
+
+    data class Loaded(val bytes: ByteArray) : OriginalState {
+        // ByteArray uses identity equality, which would make two states
+        // holding the same bytes compare unequal and recompose the viewer
+        // needlessly. Compared by identity of the array itself instead,
+        // which is what actually changes when a new original arrives.
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Loaded && bytes === other.bytes)
+
+        override fun hashCode(): Int = System.identityHashCode(bytes)
+    }
+
+    data object Failed : OriginalState
+}
+
 data class RemoteGalleryState(
     val items: List<RemoteMedia> = emptyList(),
     val loading: Boolean = false,
@@ -31,6 +59,8 @@ data class RemoteGalleryState(
      * about whether selection is on, and every reader here wants one answer.
      */
     val selected: Set<String>? = null,
+    /** The open item's original bytes. Reset every time the viewer opens. */
+    val original: OriginalState = OriginalState.NotApplicable,
 ) {
     val selecting: Boolean
         get() = selected != null
@@ -135,9 +165,47 @@ class RemoteGalleryViewModel(application: Application) : AndroidViewModel(applic
      * user is halfway through making.
      */
     fun open(item: RemoteMedia) {
-        if (_state.value.selecting) toggleSelection(item)
-        else _state.update { it.copy(viewing = item) }
+        if (_state.value.selecting) {
+            toggleSelection(item)
+            return
+        }
+
+        _state.update { it.copy(viewing = item, original = OriginalState.NotApplicable) }
+        loadOriginal(item)
     }
 
-    fun closeViewer() = _state.update { it.copy(viewing = null) }
+    /**
+     * Pulls the original bytes down behind the preview.
+     *
+     * Only for images. A video's original is a file to hand to a player, not
+     * something to decode into an ImageView, and reassembling hundreds of
+     * megabytes to show one frame would be worse than the preview it
+     * replaced. Anything without a preview is skipped for the same reason:
+     * there is nothing to improve on.
+     */
+    private fun loadOriginal(item: RemoteMedia) {
+        if (item.isVideo || item.width == null) return
+
+        _state.update { it.copy(original = OriginalState.Loading) }
+        viewModelScope.launch {
+            val bytes = remote.original(item.id, item.size)
+            _state.update {
+                // The user may have closed or moved on while this was in
+                // flight; painting it then would put one photo's pixels
+                // over another.
+                if (it.viewing?.id != item.id) it
+                else
+                    it.copy(
+                        original =
+                            if (bytes == null) OriginalState.Failed
+                            else OriginalState.Loaded(bytes)
+                    )
+            }
+        }
+    }
+
+    fun closeViewer() =
+        // The bytes go with it. A full-resolution photo held after the
+        // viewer closes is megabytes of heap nothing is showing.
+        _state.update { it.copy(viewing = null, original = OriginalState.NotApplicable) }
 }
