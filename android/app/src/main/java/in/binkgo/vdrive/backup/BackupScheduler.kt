@@ -18,6 +18,25 @@ import java.util.concurrent.TimeUnit
  */
 object BackupScheduler {
 
+    /**
+     * Stops the run in progress.
+     *
+     * Cancelling the work cancels the coroutine, which `ChunkedUploader` already
+     * cooperates with — it calls `ensureActive()` between chunks, so an
+     * in-flight upload stops at a chunk boundary rather than being abandoned
+     * mid-request. The chunks already sent stay on the server and a later
+     * upload resumes from them, so cancelling costs nothing but the current
+     * chunk.
+     *
+     * This does not empty the queue. The caller decides what should still
+     * happen, which is what lets "cancel this one" and "cancel everything" both
+     * be built on it.
+     */
+    fun cancel(context: Context) {
+        WorkManager.getInstance(context.applicationContext)
+            .cancelUniqueWork(BackupWorker.UNIQUE_NAME)
+    }
+
     fun ensureRunning(context: Context) {
         val request =
             OneTimeWorkRequestBuilder<BackupWorker>()

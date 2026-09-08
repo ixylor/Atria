@@ -42,6 +42,10 @@ class BackupWorker(appContext: Context, params: WorkerParameters) :
 
         BackupNotifications.ensureChannel(context)
         queue.hydrate()
+        // Nothing can be uploading before this run starts, so anything claiming
+        // to be is the residue of a killed process. Without this the queue
+        // stalls behind an entry no lookup will ever return.
+        queue.recoverStranded()
 
         var retryNeeded = false
         try {

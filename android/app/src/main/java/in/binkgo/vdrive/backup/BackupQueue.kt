@@ -186,6 +186,44 @@ class BackupQueue(
         }
     }
 
+    /**
+     * Returns anything still marked [QueueStatus.Uploading] to the queue.
+     *
+     * Nothing can legitimately be uploading when a run begins, so an entry in
+     * that state is the residue of a process that died mid-transfer — and
+     * because [nextQueued] only ever returns `Queued` entries, one of these
+     * would be invisible to the worker forever and the queue would stall behind
+     * it. Called at the start of every run.
+     *
+     * The attempt counter is untouched: the upload was interrupted, which is
+     * not the same as having failed.
+     */
+    suspend fun recoverStranded() = mutate { current ->
+        current.map {
+            if (it.status == QueueStatus.Uploading) it.copy(status = QueueStatus.Queued) else it
+        }
+    }
+
+    /** Drops one item, whatever state it is in. */
+    suspend fun remove(mediaId: Long) = mutate { current ->
+        current.filterNot { it.mediaId == mediaId }
+    }
+
+    /**
+     * Drops everything still outstanding, leaving finished and failed records
+     * in place.
+     *
+     * Keeping the [QueueStatus.Done] entries matters: they are what holds the
+     * tick on a tile until the next manifest read confirms it from the server,
+     * so removing them would make cancelling look like it had un-backed-up
+     * files that are in fact already safe.
+     */
+    suspend fun clearPending() = mutate { current ->
+        current.filterNot {
+            it.status == QueueStatus.Queued || it.status == QueueStatus.Uploading
+        }
+    }
+
     /** Revives every terminal failure. Reached from the profile tab's retry button. */
     suspend fun requeueFailed() = mutate { current ->
         current.map {

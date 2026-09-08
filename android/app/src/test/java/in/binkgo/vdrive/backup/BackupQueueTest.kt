@@ -163,6 +163,78 @@ class BackupQueueTest {
     }
 
     @Test
+    fun `an entry left Uploading by a killed process is recovered, not stranded`() = runTest {
+        val store = FakeStore()
+        val first = queue(store)
+        first.hydrate()
+        first.enqueue(1)
+        first.markUploading(1)
+
+        // The process dies here. Nothing is uploading any more, but the entry
+        // still says it is — and nextQueued only ever returns Queued, so
+        // without recovery this item is invisible to the worker forever and the
+        // whole queue stalls behind it.
+        val restarted = queue(store)
+        restarted.hydrate()
+        restarted.recoverStranded()
+
+        val entry = restarted.entries.value.single()
+        assertEquals(QueueStatus.Queued, entry.status)
+        // Not a failed attempt: the upload was interrupted, it did not fail.
+        assertEquals(0, entry.attempts)
+        assertEquals(1L, restarted.nextQueued()?.mediaId)
+    }
+
+    @Test
+    fun `recoverStranded leaves settled entries alone`() = runTest {
+        val queue = queue()
+        queue.hydrate()
+        queue.enqueue(1)
+        queue.enqueue(2)
+        queue.markUploading(1)
+        queue.markDone(1)
+        queue.markUploading(2)
+        queue.markFailed(2, "chunk-corrupt")
+
+        queue.recoverStranded()
+
+        assertEquals(QueueStatus.Done, queue.entries.value.first { it.mediaId == 1L }.status)
+        assertEquals(QueueStatus.Failed, queue.entries.value.first { it.mediaId == 2L }.status)
+    }
+
+    @Test
+    fun `remove takes one item out of the queue`() = runTest {
+        val queue = queue()
+        queue.hydrate()
+        queue.enqueue(1)
+        queue.enqueue(2)
+
+        queue.remove(1)
+
+        assertEquals(listOf(2L), queue.entries.value.map { it.mediaId })
+    }
+
+    @Test
+    fun `clearPending drops waiting and in-flight work but keeps the record of finished work`() =
+        runTest {
+            val queue = queue()
+            queue.hydrate()
+            queue.enqueue(1)
+            queue.enqueue(2)
+            queue.enqueue(3)
+            queue.markUploading(1)
+            queue.markDone(1)
+            queue.markUploading(2)
+
+            queue.clearPending()
+
+            // 1 is already safe on the server and its record is what stops the
+            // grid briefly un-ticking it; only outstanding work is cancelled.
+            assertEquals(listOf(1L), queue.entries.value.map { it.mediaId })
+            assertNull(queue.nextQueued())
+        }
+
+    @Test
     fun `pruneConfirmed keeps a Done entry the server has not confirmed`() = runTest {
         val queue = queue()
         queue.hydrate()

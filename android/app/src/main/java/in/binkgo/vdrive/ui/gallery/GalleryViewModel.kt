@@ -262,6 +262,41 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Stops backing up one item.
+     *
+     * The running worker is only interrupted when the cancelled item is the one
+     * actually in flight — otherwise cancelling something further down the
+     * queue would abandon a chunk of an unrelated upload for no reason. When it
+     * is in flight, the run is restarted so it moves on rather than sitting on
+     * an entry that no longer exists.
+     */
+    fun cancelBackup(mediaId: Long) {
+        val wasInFlight =
+            queue.entries.value.any {
+                it.mediaId == mediaId && it.status == QueueStatus.Uploading
+            }
+
+        viewModelScope.launch {
+            if (wasInFlight) BackupScheduler.cancel(getApplication())
+            queue.remove(mediaId)
+            // Only worth restarting if something is still waiting.
+            if (queue.entries.value.any { it.status == QueueStatus.Queued }) {
+                BackupScheduler.ensureRunning(getApplication())
+            }
+        }
+    }
+
+    /** Stops everything outstanding. Finished items keep their tick. */
+    fun cancelAllBackups() {
+        viewModelScope.launch {
+            // Cancel first, then empty: the other order lets the running worker
+            // pull one more item off the queue between the two calls.
+            BackupScheduler.cancel(getApplication())
+            queue.clearPending()
+        }
+    }
+
     /** Re-queues everything that failed terminally. Reached from the profile tab. */
     fun retryFailed() {
         viewModelScope.launch {
