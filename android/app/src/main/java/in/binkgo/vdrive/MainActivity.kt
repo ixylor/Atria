@@ -34,12 +34,15 @@ import `in`.binkgo.vdrive.ui.albums.AlbumsScreen
 import `in`.binkgo.vdrive.ui.ProfileScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryViewModel
+import `in`.binkgo.vdrive.ui.onboarding.OnboardingScreen
+import `in`.binkgo.vdrive.ui.onboarding.OnboardingViewModel
 import `in`.binkgo.vdrive.ui.theme.SystemBarIcons
 import `in`.binkgo.vdrive.ui.theme.VDriveTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
     private val gallery: GalleryViewModel by viewModels()
+    private val onboarding: OnboardingViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,6 +145,24 @@ class MainActivity : ComponentActivity() {
                             // session has to be re-evaluated against the new
                             // one rather than assumed still valid.
                             viewModel.restore()
+                        },
+                        onboarding = {
+                            val onboardingState by onboarding.state.collectAsState()
+
+                            // The screen finishing is not the same as the app
+                            // moving on: AppViewModel re-checks with the server
+                            // and owns the transition, so a selection that did
+                            // not stick cannot let anyone through.
+                            LaunchedEffect(onboardingState.finished) {
+                                if (onboardingState.finished) viewModel.onboardingFinished()
+                            }
+
+                            OnboardingScreen(
+                                state = onboardingState,
+                                onRefresh = onboarding::refresh,
+                                onSelect = onboarding::select,
+                                onClaim = onboarding::claim,
+                            )
                         },
                         drive = {
                             val drive = state as AppUiState.Drive

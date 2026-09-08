@@ -49,10 +49,19 @@ fun AppScreen(
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
     onServerUrlChange: (String) -> Unit,
+    onboarding: @Composable () -> Unit,
     drive: @Composable () -> Unit,
 ) {
     if (state is AppUiState.Drive) {
         drive()
+        return
+    }
+
+    // Full window for the same reason as the drive: onboarding is a screenful
+    // of steps, a list and a field, and it cannot live in the padded column the
+    // one-sentence states share.
+    if (state is AppUiState.NeedsOnboarding) {
+        onboarding()
         return
     }
 
@@ -106,11 +115,12 @@ fun AppScreen(
                     )
                 }
 
-                // Handled above, before the column — the gallery needs the whole
+                // Both are handled above, before the column — each needs the whole
                 // window. Kept here so the `when` stays exhaustive without an else,
                 // which is what makes a new state a compile error rather than a
                 // blank screen.
-                is AppUiState.Drive -> Unit
+                is AppUiState.Drive,
+                AppUiState.NeedsOnboarding -> Unit
 
                 // Editable here, not just displayed. A wrong address is the most
                 // likely cause of this screen, and the settings tab that can fix it

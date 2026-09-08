@@ -24,6 +24,15 @@ android {
             "DEFAULT_SERVER_URL",
             "\"${project.findProperty("vdrive.serverUrl") ?: "http://10.0.2.2:3000"}\"",
         )
+
+        // The onboarding copy has to name the bot the user is adding to their
+        // channel. Blank by default so a fresh checkout builds without local
+        // config; the screen drops the name from its sentences when it is.
+        buildConfigField(
+            "String",
+            "TELEGRAM_BOT_USERNAME",
+            "\"${project.findProperty("vdrive.telegramBotUsername") ?: ""}\"",
+        )
     }
 
     buildTypes {
