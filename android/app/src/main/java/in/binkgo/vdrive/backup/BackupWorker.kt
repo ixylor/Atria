@@ -57,9 +57,21 @@ class BackupWorker(appContext: Context, params: WorkerParameters) :
                 val remaining = queue.entries.value.count { it.status == QueueStatus.Queued }
                 setForegroundSafely(entry.name, remaining, 0f)
 
+                // Android silently drops notification updates posted too
+                // rapidly, so the shade is only redrawn when the whole
+                // percentage actually changes. In-app progress has no such
+                // limit and gets every callback.
+                var shownPercent = -1
+
                 val outcome =
                     uploader.upload(media) { fraction ->
                         progress.publish(entry.mediaId, fraction)
+
+                        val percent = (fraction.coerceIn(0f, 1f) * 100).toInt()
+                        if (percent != shownPercent) {
+                            shownPercent = percent
+                            BackupNotifications.update(context, entry.name, remaining, fraction)
+                        }
                     }
 
                 when (outcome) {
