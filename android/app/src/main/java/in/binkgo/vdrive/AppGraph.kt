@@ -1,6 +1,9 @@
 package `in`.binkgo.vdrive
 
 import android.content.Context
+import `in`.binkgo.vdrive.backup.BackupProgress
+import `in`.binkgo.vdrive.backup.BackupQueue
+import `in`.binkgo.vdrive.backup.DataStoreQueueStore
 import `in`.binkgo.vdrive.net.ApiClient
 import `in`.binkgo.vdrive.net.DataStoreCookieStore
 import `in`.binkgo.vdrive.net.PersistentCookieJar
@@ -16,6 +19,8 @@ import `in`.binkgo.vdrive.net.ServerUrlStore
  */
 object AppGraph {
     @Volatile private var api: ApiClient? = null
+    @Volatile private var queue: BackupQueue? = null
+    @Volatile private var progress: BackupProgress? = null
 
     fun api(context: Context): ApiClient =
         api
@@ -36,6 +41,24 @@ object AppGraph {
                         )
                         .also { api = it }
             }
+
+    /**
+     * Singletons for the same reason the client is one: `BackupWorker` and
+     * `GalleryViewModel` must see the same queue and the same progress. Two
+     * instances would mean the grid reporting on work nobody is doing, and a
+     * worker draining a queue the UI cannot see.
+     */
+    fun backupQueue(context: Context): BackupQueue =
+        queue
+            ?: synchronized(this) {
+                queue
+                    ?: BackupQueue(DataStoreQueueStore(context.applicationContext)).also {
+                        queue = it
+                    }
+            }
+
+    fun backupProgress(): BackupProgress =
+        progress ?: synchronized(this) { progress ?: BackupProgress().also { progress = it } }
 
     /**
      * Persists a new server address and repoints the live client at it.

@@ -27,6 +27,30 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!--
+      Backing up continues with the app closed, which on Android means a
+      foreground service and a notification the user can see. The ladder splits
+      the same way the media permissions above do.
+
+      API 28 introduced FOREGROUND_SERVICE. API 34 additionally requires the
+      specific type to be declared and held; ours is dataSync, because the work
+      is a network transfer the user asked for. API 33 made the notification
+      itself a runtime permission — denying it hides the progress bar, and must
+      never stop the upload.
+
+      Worth knowing: Android 15 caps dataSync foreground services at roughly six
+      hours per 24. A first-run backup of a large library will hit that. The
+      queue is durable and `/api/upload/init` resumes mid-file, so being stopped
+      is the same recoverable event as process death.
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+        android:minSdkVersion="34" />
+    <uses-permission
+        android:name="android.permission.POST_NOTIFICATIONS"
+        android:minSdkVersion="33" />
+
     <application
         android:name=".VDriveApp"
         android:allowBackup="true"
