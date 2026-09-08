@@ -125,6 +125,24 @@ class ApiClient(
         execute(Request.Builder().url(baseUrl + path).post(body.toRequestBody(JSON)).build())
 
     /**
+     * DELETE with an optional JSON body.
+     *
+     * A body on a DELETE is unusual but not wrong, and it is what removing
+     * album items needs: the ids being removed are a list, which does not
+     * belong in a query string.
+     *
+     * A 204 arrives here as `Ok("")` — `isSuccessful` covers it, and no caller
+     * of a delete reads the body.
+     */
+    suspend fun delete(path: String, body: String? = null): ApiResult<String> =
+        execute(
+            Request.Builder()
+                .url(baseUrl + path)
+                .let { if (body == null) it.delete() else it.delete(body.toRequestBody(JSON)) }
+                .build()
+        )
+
+    /**
      * Posts raw bytes and reports the status and `Retry-After` verbatim.
      *
      * A longer write timeout than the shared default: a 4 MiB chunk over a

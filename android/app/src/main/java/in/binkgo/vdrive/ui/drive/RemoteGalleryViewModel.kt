@@ -24,7 +24,20 @@ data class RemoteGalleryState(
     val viewing: RemoteMedia? = null,
     /** Absolute, because Coil needs a full URL and the server can be repointed. */
     val baseUrl: String = "",
+    /**
+     * Ids the user has ticked, or null when not selecting.
+     *
+     * Null rather than an empty set plus a boolean: two fields can disagree
+     * about whether selection is on, and every reader here wants one answer.
+     */
+    val selected: Set<String>? = null,
 ) {
+    val selecting: Boolean
+        get() = selected != null
+
+    val selectedCount: Int
+        get() = selected?.size ?: 0
+
     val isEmpty: Boolean
         get() = loadedOnce && !failed && items.isEmpty()
 
@@ -100,7 +113,31 @@ class RemoteGalleryViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun open(item: RemoteMedia) = _state.update { it.copy(viewing = item) }
+    // --- Selection -------------------------------------------------------
+
+    fun startSelecting() = _state.update { it.copy(selected = emptySet(), viewing = null) }
+
+    fun clearSelection() = _state.update { it.copy(selected = null) }
+
+    fun toggleSelection(item: RemoteMedia) {
+        _state.update {
+            val current = it.selected ?: emptySet()
+            it.copy(
+                selected =
+                    if (item.id in current) current - item.id else current + item.id
+            )
+        }
+    }
+
+    /**
+     * Opens the viewer, unless the grid is selecting — in which case a tap is
+     * a tick, and opening full screen over it would lose the selection the
+     * user is halfway through making.
+     */
+    fun open(item: RemoteMedia) {
+        if (_state.value.selecting) toggleSelection(item)
+        else _state.update { it.copy(viewing = item) }
+    }
 
     fun closeViewer() = _state.update { it.copy(viewing = null) }
 }

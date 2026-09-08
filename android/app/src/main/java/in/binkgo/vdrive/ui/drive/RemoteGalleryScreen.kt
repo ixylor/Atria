@@ -1,24 +1,23 @@
 package `in`.binkgo.vdrive.ui.drive
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +52,9 @@ import `in`.binkgo.vdrive.ui.theme.VDriveBrand
  * Tiles are square regardless of the stored preview's aspect ratio, matching
  * the camera-roll grid: a mixed-ratio mosaic reads as a different app on the
  * next tab along.
+ *
+ * The header lives in [DriveTab] rather than here, because the tab's two halves
+ * share it and a grid should not own the control that switches away from it.
  */
 @Composable
 fun RemoteGalleryScreen(
@@ -68,99 +70,86 @@ fun RemoteGalleryScreen(
     // would otherwise never ask again, and the grid would simply stop.
     val nearEnd by remember {
         derivedStateOf {
-            val last = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
+            val last =
+                grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
             last >= grid.layoutInfo.totalItemsCount - 12
         }
     }
-    LaunchedEffect(grid) {
-        snapshotFlow { nearEnd }.collect { if (it) onLoadMore() }
+    LaunchedEffect(grid) { snapshotFlow { nearEnd }.collect { if (it) onLoadMore() } }
+
+    if (!state.loadedOnce && state.loading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+        return
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.windowInsetsPadding(WindowInsets.systemBars)) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("Your v-drive", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    when {
-                        state.failed && state.items.isEmpty() -> "Could not reach your drive"
-                        !state.loadedOnce -> "Reading your drive…"
-                        state.items.isEmpty() -> "Nothing backed up yet"
-                        state.items.size == 1 -> "1 file"
-                        else -> "${state.items.size}${if (state.hasMore) "+" else ""} files"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        if (!state.loadedOnce && state.loading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            }
-            return@Column
-        }
-
-        if (state.failed && state.items.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "Your photos are safe — this device just could not reach the server. " +
-                        "Check the connection and try again.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = onLoadMore) { Text("Try again") }
-            }
-            return@Column
-        }
-
-        LazyVerticalGrid(
-            state = grid,
-            columns = GridCells.Adaptive(minSize = 108.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            contentPadding = PaddingValues(bottom = 14.dp + padding.calculateBottomPadding()),
-            modifier = Modifier.fillMaxSize(),
+    if (state.failed && state.items.isEmpty()) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(state.items, key = { it.id }) { item ->
-                RemoteTile(url = state.previewUrl(item), item = item, onOpen = { onOpen(item) })
-            }
+            Text(
+                "Your photos are safe — this device just could not reach the server. " +
+                    "Check the connection and try again.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onLoadMore) { Text("Try again") }
+        }
+        return
+    }
 
-            if (state.isEmpty) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        "Photos you back up show up here, and stay here even after you " +
-                            "delete them from this phone.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
-                    )
-                }
-            }
+    LazyVerticalGrid(
+        state = grid,
+        columns = GridCells.Adaptive(minSize = 108.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        contentPadding = PaddingValues(bottom = 14.dp + padding.calculateBottomPadding()),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        items(state.items, key = { it.id }) { item ->
+            RemoteTile(
+                url = state.previewUrl(item),
+                item = item,
+                selected = state.selected?.contains(item.id),
+                onOpen = { onOpen(item) },
+            )
+        }
 
-            if (state.loading && state.items.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(
-                        Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
+        if (state.isEmpty) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    "Photos you back up show up here, and stay here even after you " +
+                        "delete them from this phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp),
+                )
+            }
+        }
+
+        if (state.loading && state.items.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(
+                    Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 }
             }
         }
     }
 }
 
+/** [selected] is null when the grid is not in selection mode at all. */
 @Composable
-private fun RemoteTile(url: String, item: RemoteMedia, onOpen: () -> Unit) {
+private fun RemoteTile(
+    url: String,
+    item: RemoteMedia,
+    selected: Boolean?,
+    onOpen: () -> Unit,
+) {
     Box(
         Modifier.aspectRatio(1f)
             .clip(MaterialTheme.shapes.extraSmall)
@@ -196,7 +185,7 @@ private fun RemoteTile(url: String, item: RemoteMedia, onOpen: () -> Unit) {
             )
         }
 
-        if (item.isVideo) {
+        if (item.isVideo && selected == null) {
             Box(
                 Modifier.align(Alignment.BottomEnd)
                     .padding(4.dp)
@@ -208,6 +197,35 @@ private fun RemoteTile(url: String, item: RemoteMedia, onOpen: () -> Unit) {
                     style = MaterialTheme.typography.labelSmall,
                     color = VDriveBrand.OnPhoto,
                 )
+            }
+        }
+
+        if (selected != null) {
+            // A scrim over unpicked tiles rather than a highlight on picked
+            // ones: with most of a screen selected, highlighting every tile
+            // would light up the whole grid and say nothing.
+            if (!selected) {
+                Box(Modifier.fillMaxSize().background(Color(0x33000000)))
+            }
+
+            Box(
+                Modifier.align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary else Color(0x66000000)
+                    )
+                    .border(1.5.dp, VDriveBrand.OnPhoto, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Text(
+                        "✓",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                }
             }
         }
     }
