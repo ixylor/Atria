@@ -45,3 +45,7 @@ next-env.d.ts
 
 # Claude Code local overrides (skills symlinks in .claude/skills are tracked)
 .claude/settings.local.json
+
+# superpowers design specs and implementation plans (local working notes)
+docs/superpowers/specs/
+docs/superpowers/plans/
