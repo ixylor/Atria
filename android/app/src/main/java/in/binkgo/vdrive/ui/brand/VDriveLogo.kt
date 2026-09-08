@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import `in`.binkgo.vdrive.ui.theme.VDriveBrand
 
 /**
  * The v-drive mark.
@@ -36,9 +37,8 @@ import androidx.compose.ui.unit.sp
  * Drawn rather than shipped as a vector asset so it stays sharp at any size and
  * can take a theme colour later without a second file.
  */
-private val Ink = Color(0xFF1B2559)
-private val Volt = Color(0xFF2B3FA8)
-private val Signal = Color(0xFF00B3A4)
+private val Volt = VDriveBrand.Volt
+private val Signal = VDriveBrand.Signal
 
 @Composable
 fun VDriveMark(modifier: Modifier = Modifier, size: Dp = 44.dp) {
@@ -103,12 +103,12 @@ fun VDriveLogo(modifier: Modifier = Modifier, markSize: Dp = 44.dp) {
                     // Negative tracking pulls the wordmark into a single unit
                     // rather than three loose syllables next to a symbol.
                     letterSpacing = (-0.03f * markSize.value).sp,
-                    color = if (isLight()) Ink else Color.White,
+                    // The theme's own text colour, not a hand-picked pair. Both
+                    // its light and dark values are mixed toward Ink, so the
+                    // wordmark stays a brand colour while following whatever
+                    // surface it has been dropped onto.
+                    color = MaterialTheme.colorScheme.onSurface,
                 ),
         )
     }
 }
-
-@Composable private fun isLight(): Boolean = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-
-private fun Color.luminance(): Float = 0.299f * red + 0.587f * green + 0.114f * blue

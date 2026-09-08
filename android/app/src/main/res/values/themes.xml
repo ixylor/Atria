@@ -1,8 +1,11 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
+    <!--
+      The View-side theme exists only for the window itself; every pixel of the
+      app is drawn by Compose from ui/theme. All it has to get right is the
+      colour behind the first frame.
+    -->
     <style name="Base.Theme.VDrive" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+        <item name="android:windowBackground">@color/vdrive_surface</item>
     </style>
 
     <style name="Theme.VDrive" parent="Base.Theme.VDrive" />

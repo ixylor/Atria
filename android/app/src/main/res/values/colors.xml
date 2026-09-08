@@ -2,4 +2,13 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <!--
+      The two window backgrounds, kept in step with the Compose colour schemes
+      in ui/theme/Color.kt. They exist so the frame the system draws before the
+      first composition is the colour the app is about to be, rather than the
+      platform white that flashes against it.
+    -->
+    <color name="vdrive_surface">#FBFBFD</color>
+    <color name="vdrive_surface_dark">#0D0F22</color>
 </resources>

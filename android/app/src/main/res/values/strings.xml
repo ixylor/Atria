@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">vDrive</string>
+    <!-- Lowercase, matching the wordmark and every mention of the app in the UI. -->
+    <string name="app_name">v-drive</string>
 </resources>
