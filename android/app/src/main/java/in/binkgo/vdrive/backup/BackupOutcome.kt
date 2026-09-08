@@ -41,6 +41,18 @@ object BackupOutcome {
         isRetryable(code) && attemptsSoFar + 1 < MAX_ATTEMPTS
 
     /**
+     * Failures that a retry can never fix, listed rather than left to the
+     * fallback so the intent survives a future change to it.
+     *
+     * `onboarding-required` is the case that matters: the user has not chosen
+     * a channel yet, so there is nowhere to put the file. Nothing about
+     * waiting changes that — only the user picking a channel does — and a
+     * queue that kept retrying would burn the attempt budget of every item in
+     * it before anyone was told why.
+     */
+    private val TERMINAL = setOf("onboarding-required")
+
+    /**
      * `unauthorized` is retryable on purpose: it means the session lapsed, not
      * that the photo cannot be backed up. The worker stops the run when it sees
      * one — draining a queue that will 401 on every item is pointless — and the
@@ -51,6 +63,7 @@ object BackupOutcome {
      * human should be shown.
      */
     fun isRetryable(code: String): Boolean {
+        if (code in TERMINAL) return false
         if (code in RETRYABLE) return true
         // `ChunkedUploader` falls back to `http-<status>` when the server sent
         // no slug of its own, so the status is the only signal left.

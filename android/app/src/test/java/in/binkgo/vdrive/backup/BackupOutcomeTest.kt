@@ -50,6 +50,14 @@ class BackupOutcomeTest {
     }
 
     @Test
+    fun `needing onboarding is terminal, not retryable`() {
+        // Nothing but the user choosing a channel can fix this, so retrying
+        // would spend every attempt an item has and still fail.
+        assertFalse(BackupOutcome.isRetryable("onboarding-required"))
+        assertFalse(BackupOutcome.shouldRetry("onboarding-required", attemptsSoFar = 0))
+    }
+
+    @Test
     fun `an unrecognised slug is terminal`() {
         // Guessing that an unknown failure will fix itself is how an item
         // retries forever. A slug we do not know is one a human should see.
