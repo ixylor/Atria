@@ -8,8 +8,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +30,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
@@ -54,6 +57,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -208,7 +212,7 @@ private fun TopChrome(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose) {
-            Icon(Icons.Filled.ArrowBack, contentDescription = "Close", tint = Color.White)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close", tint = Color.White)
         }
 
         Text(
@@ -403,13 +407,35 @@ private fun ZoomablePage(
                 )
             }
             .pointerInput(media.id) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    // Ignore the noise a two-finger tap generates; without this
-                    // a photo drifts slightly every time fingers land.
-                    if (abs(zoom - 1f) < 0.001f && pan.getDistanceSquared() < 1f) {
-                        return@detectTransformGestures
-                    }
-                    apply(scale * zoom, offset + pan)
+                // Deliberately not `detectTransformGestures`. That fires on
+                // single-finger drags as well as pinches and consumes the
+                // events, so every horizontal swipe was being swallowed as a
+                // pan of an unzoomed image — the pager never saw it, and
+                // swiping between photos did nothing at all.
+                //
+                // This takes over only when the gesture is a real pinch, or
+                // when the image is already magnified and a drag must pan it.
+                // Everything else is left unconsumed for the pager underneath.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.any { it.isConsumed }) break
+
+                        val pinching = event.changes.count { it.pressed } > 1
+                        if (!pinching && scale <= 1.01f) continue
+
+                        val zoom = event.calculateZoom()
+                        val pan = event.calculatePan()
+                        // Ignore the noise a second finger generates as it
+                        // lands; without this a photo jumps slightly every time
+                        // a pinch starts.
+                        if (abs(zoom - 1f) < 0.001f && pan.getDistanceSquared() < 1f) continue
+
+                        apply(scale * zoom, offset + pan)
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    } while (event.changes.any { it.pressed })
                 }
             },
         contentAlignment = Alignment.Center,
