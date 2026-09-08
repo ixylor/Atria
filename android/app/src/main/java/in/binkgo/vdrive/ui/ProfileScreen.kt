@@ -19,6 +19,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,11 +33,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import `in`.binkgo.vdrive.R
 import `in`.binkgo.vdrive.auth.SignedInUser
 import `in`.binkgo.vdrive.drive.ManifestSummary
 import `in`.binkgo.vdrive.ui.gallery.GalleryState
+import `in`.binkgo.vdrive.ui.settings.QrScan
+import `in`.binkgo.vdrive.ui.settings.serverUrlFromScan
 
 /**
  * The "You" tab: who is signed in, what is on the server, and what the backup
@@ -169,14 +176,51 @@ fun ProfileScreen(
                 )
 
                 var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
+                var scanError by remember { mutableStateOf<String?>(null) }
+                val context = LocalContext.current
 
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
                     label = { Text("Server URL") },
                     singleLine = true,
+                    // Scanning fills the field rather than saving straight
+                    // away, so a mis-scan is visible and correctable before it
+                    // signs the user out of a working server.
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                scanError = null
+                                QrScan.start(
+                                    context = context,
+                                    onResult = { raw ->
+                                        val url = serverUrlFromScan(raw)
+                                        if (url == null) {
+                                            scanError = "That code isn't a web address."
+                                        } else {
+                                            draft = url
+                                        }
+                                    },
+                                    onError = { scanError = it },
+                                )
+                            }
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_qr_scan),
+                                contentDescription = "Scan a QR code",
+                            )
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
+
+                scanError?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(

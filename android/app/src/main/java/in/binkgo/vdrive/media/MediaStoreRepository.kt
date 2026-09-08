@@ -32,6 +32,22 @@ data class LocalMedia(
 data class MediaPage(val items: List<LocalMedia>, val hasMore: Boolean)
 
 /**
+ * One on-device folder — MediaStore's "bucket", which is really just the
+ * directory the file sits in: Camera, Screenshots, WhatsApp Images, Download.
+ *
+ * [coverUri] is the newest item in the folder rather than a stored thumbnail,
+ * because MediaStore has no concept of an album cover and the newest item is
+ * what every gallery app shows.
+ */
+data class Album(
+    val id: Long,
+    val name: String,
+    val count: Int,
+    val coverUri: Uri,
+    val coverIsVideo: Boolean,
+)
+
+/**
  * Reads images and videos from MediaStore, newest first, one page at a time.
  *
  * One query over `MediaStore.Files` rather than separate image and video
@@ -86,12 +102,12 @@ class MediaStoreRepository(private val context: Context) {
      * the end of the collection — and treating it that way would silently
      * truncate the gallery.
      */
-    suspend fun page(offset: Int, limit: Int = PAGE_SIZE): MediaPage =
+    suspend fun page(offset: Int, limit: Int = PAGE_SIZE, bucketId: Long? = null): MediaPage =
         withContext(Dispatchers.IO) {
             val items = ArrayList<LocalMedia>(limit)
             var rawRows = 0
 
-            queryPage(offset, limit + 1)?.use { cursor ->
+            queryPage(offset, limit + 1, bucketId)?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
                 val nameColumn =
                     cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
@@ -149,8 +165,16 @@ class MediaStoreRepository(private val context: Context) {
      * which MediaStore passes through to SQLite — undocumented but the standard
      * pre-26 approach, and this app supports API 24.
      */
-    private fun queryPage(offset: Int, limit: Int): Cursor? {
+    private fun queryPage(offset: Int, limit: Int, bucketId: Long?): Cursor? {
         val resolver = context.contentResolver
+        // The bucket clause is appended rather than parameterised into the
+        // shared constant so an unfiltered page keeps the exact query it had.
+        val where =
+            if (bucketId == null) selection
+            else "$selection AND ${MediaStore.Files.FileColumns.BUCKET_ID} = ?"
+        val whereArgs =
+            if (bucketId == null) selectionArgs else selectionArgs + bucketId.toString()
+
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val args =
                 Bundle().apply {
@@ -159,8 +183,8 @@ class MediaStoreRepository(private val context: Context) {
                         ContentResolver.QUERY_ARG_SORT_DIRECTION,
                         ContentResolver.QUERY_SORT_DIRECTION_DESCENDING,
                     )
-                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, where)
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, whereArgs)
                     putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
                     putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
                 }
@@ -169,10 +193,85 @@ class MediaStoreRepository(private val context: Context) {
             resolver.query(
                 collection,
                 projection,
-                selection,
-                selectionArgs,
+                where,
+                whereArgs,
                 "$sortOrder LIMIT $limit OFFSET $offset",
             )
         }
     }
+
+    /**
+     * Every folder on the device that holds media, newest-first within each.
+     *
+     * Aggregated in Kotlin rather than with SQL `GROUP BY`, which MediaStore
+     * stopped honouring in the query-args Bundle from API 29 — the documented
+     * replacement is to read the rows and group them yourself. The read is
+     * cheap because the projection is five small columns and no bitmap is ever
+     * decoded; the expensive part of a gallery is images, not rows.
+     *
+     * The first row seen for a bucket becomes its cover, which is correct
+     * precisely because the cursor is sorted newest-first.
+     */
+    suspend fun albums(): List<Album> =
+        withContext(Dispatchers.IO) {
+            val projection =
+                arrayOf(
+                    MediaStore.Files.FileColumns._ID,
+                    MediaStore.Files.FileColumns.BUCKET_ID,
+                    MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME,
+                    MediaStore.Files.FileColumns.MEDIA_TYPE,
+                    MediaStore.Files.FileColumns.SIZE,
+                )
+
+            // Insertion-ordered, so folders come out with the most recently
+            // updated first — the same ordering the photo grid uses.
+            val found = LinkedHashMap<Long, Album>()
+
+            context.contentResolver
+                .query(collection, projection, selection, selectionArgs, sortOrder)
+                ?.use { cursor ->
+                    val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                    val bucketColumn =
+                        cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.BUCKET_ID)
+                    val nameColumn =
+                        cursor.getColumnIndexOrThrow(
+                            MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME
+                        )
+                    val typeColumn =
+                        cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+                    val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+
+                    while (cursor.moveToNext()) {
+                        // Same skip rule as the photo grid: a zero-byte row is a
+                        // file still being written or already deleted, and
+                        // counting it would make an album's total disagree with
+                        // what opening it shows.
+                        if (cursor.getLong(sizeColumn) <= 0L) continue
+                        if (cursor.isNull(bucketColumn)) continue
+
+                        val bucketId = cursor.getLong(bucketColumn)
+                        val existing = found[bucketId]
+                        if (existing != null) {
+                            found[bucketId] = existing.copy(count = existing.count + 1)
+                            continue
+                        }
+
+                        val id = cursor.getLong(idColumn)
+                        found[bucketId] =
+                            Album(
+                                id = bucketId,
+                                // A folder with no display name is possible and
+                                // is not worth hiding the album over.
+                                name = cursor.getString(nameColumn) ?: "Unnamed folder",
+                                count = 1,
+                                coverUri = ContentUris.withAppendedId(collection, id),
+                                coverIsVideo =
+                                    cursor.getInt(typeColumn) ==
+                                        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO,
+                            )
+                    }
+                }
+
+            found.values.toList()
+        }
 }

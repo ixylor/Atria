@@ -66,6 +66,8 @@ fun GalleryScreen(
     onClearSelection: () -> Unit,
     onBackUpSelected: () -> Unit,
     onOpen: (LocalMedia) -> Unit,
+    /** Drops the album filter and returns the grid to the whole roll. */
+    onClearAlbum: () -> Unit,
     /** Insets from the tab shell, so the last grid row clears the bottom bar. */
     padding: PaddingValues,
 ) {
@@ -119,11 +121,15 @@ fun GalleryScreen(
                 )
             } else {
                 Header(
+                    title = state.albumFilter?.name ?: "Your photos",
                     loaded = state.media.size,
                     pending = pending,
                     queued = state.queued,
                     indexReady = state.index != null,
                     partialAccess = state.partialAccess,
+                    // Only offered while filtered. A permanent "all photos"
+                    // control on the unfiltered grid would do nothing.
+                    onClearAlbum = if (state.albumFilter != null) onClearAlbum else null,
                 )
             }
         }
@@ -193,14 +199,26 @@ fun GalleryScreen(
 
 @Composable
 private fun Header(
+    title: String,
     loaded: Int,
     pending: Int,
     queued: Int,
     indexReady: Boolean,
     partialAccess: Boolean,
+    onClearAlbum: (() -> Unit)?,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text("Your photos", style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onClearAlbum != null) {
+                TextButton(onClick = onClearAlbum) { Text("All photos") }
+            }
+        }
         Text(
             text =
                 when {

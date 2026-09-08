@@ -10,6 +10,7 @@ import `in`.binkgo.vdrive.backup.BackupScheduler
 import `in`.binkgo.vdrive.backup.QueueEntry
 import `in`.binkgo.vdrive.backup.QueueStatus
 import `in`.binkgo.vdrive.drive.ManifestRepository
+import `in`.binkgo.vdrive.media.Album
 import `in`.binkgo.vdrive.media.LocalMedia
 import `in`.binkgo.vdrive.media.MediaPermissions
 import `in`.binkgo.vdrive.media.MediaStoreRepository
@@ -50,6 +51,17 @@ data class GalleryState(
     val selected: Set<Long> = emptySet(),
     /** The item open in the single-item viewer, if any. */
     val viewing: LocalMedia? = null,
+    /** Every on-device folder, for the albums tab. Empty until first read. */
+    val albums: List<Album> = emptyList(),
+    val albumsLoading: Boolean = false,
+    /**
+     * The folder the grid is restricted to, or null for the whole roll.
+     *
+     * An album is a filter on the one grid rather than a screen of its own.
+     * That is what lets selection, the viewer, day sections and the backup
+     * queue keep working inside an album without a second copy of any of them.
+     */
+    val albumFilter: Album? = null,
 ) {
     val selectionMode: Boolean
         get() = selected.isNotEmpty()
@@ -148,7 +160,40 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 partialAccess = MediaPermissions.partialOnly(getApplication()),
             )
         }
-        if (granted) refresh()
+        if (granted) {
+            refresh()
+            loadAlbums()
+        }
+    }
+
+    // --- Albums ----------------------------------------------------------
+
+    fun loadAlbums() {
+        if (local.value.albumsLoading || !local.value.permissionGranted) return
+
+        local.update { it.copy(albumsLoading = true) }
+        viewModelScope.launch {
+            val found = mediaStore.albums()
+            local.update { it.copy(albums = found, albumsLoading = false) }
+        }
+    }
+
+    /**
+     * Restricts the grid to one folder and re-pages from the top.
+     *
+     * Selection is dropped on the way in. Carrying a selection made in the full
+     * roll into a filtered view would leave the count promising work on items
+     * the user can no longer see.
+     */
+    fun openAlbum(album: Album) {
+        local.update { it.copy(albumFilter = album, selected = emptySet(), viewing = null) }
+        refresh()
+    }
+
+    fun clearAlbum() {
+        if (local.value.albumFilter == null) return
+        local.update { it.copy(albumFilter = null, selected = emptySet(), viewing = null) }
+        refresh()
     }
 
     /** Re-reads both sides: the camera roll's first page and the server manifest. */
@@ -168,7 +213,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         local.update { it.copy(loading = true) }
         viewModelScope.launch {
             val offset = local.value.media.size
-            val page = mediaStore.page(offset)
+            val page = mediaStore.page(offset, bucketId = local.value.albumFilter?.id)
             local.update {
                 // Guard against a refresh landing while this page was in
                 // flight: appending then would duplicate or misorder items.

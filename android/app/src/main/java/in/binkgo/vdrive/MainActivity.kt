@@ -28,6 +28,8 @@ import `in`.binkgo.vdrive.ui.AppScreen
 import `in`.binkgo.vdrive.ui.AppUiState
 import `in`.binkgo.vdrive.ui.AppViewModel
 import `in`.binkgo.vdrive.ui.HomeShell
+import `in`.binkgo.vdrive.ui.Tab
+import `in`.binkgo.vdrive.ui.albums.AlbumsScreen
 import `in`.binkgo.vdrive.ui.ProfileScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryViewModel
@@ -71,6 +73,11 @@ class MainActivity : ComponentActivity() {
                     // is anything to notify about is a permission that gets
                     // denied, and this one cannot be asked for twice.
                     var notificationAsked by rememberSaveable { mutableStateOf(false) }
+
+                    // Hoisted out of HomeShell because opening an album has to
+                    // set the filter and move tabs together. rememberSaveable
+                    // so a rotation comes back to the tab the user was on.
+                    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
                     val onBackupQueued = {
                         if (!notificationAsked &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -146,29 +153,50 @@ class MainActivity : ComponentActivity() {
                                 )
                             } else {
                                 HomeShell(
-                                uploadingCount = galleryState.uploadingCount,
-                                queuedCount = galleryState.queued,
-                                home = { padding ->
-                                    GalleryScreen(
-                                        state = galleryState,
-                                        onGrantPermission = {
-                                            permissionLauncher.launch(MediaPermissions.required())
-                                        },
-                                        onLoadMore = gallery::loadMore,
-                                        onBackUp = { media ->
-                                            onBackupQueued()
-                                            gallery.backUp(media)
-                                        },
-                                        onToggleSelection = gallery::toggleSelection,
-                                        onToggleDay = gallery::toggleDay,
-                                        onClearSelection = gallery::clearSelection,
-                                        onBackUpSelected = {
-                                            onBackupQueued()
-                                            gallery.backUpSelected()
-                                        },
-                                        onOpen = gallery::open,
-                                        padding = padding,
-                                    )
+                                    tab = tab,
+                                    onTabChange = { tab = it },
+                                    uploadingCount = galleryState.uploadingCount,
+                                    queuedCount = galleryState.queued,
+                                    home = { padding ->
+                                        GalleryScreen(
+                                            state = galleryState,
+                                            onGrantPermission = {
+                                                permissionLauncher.launch(
+                                                    MediaPermissions.required()
+                                                )
+                                            },
+                                            onLoadMore = gallery::loadMore,
+                                            onBackUp = { media ->
+                                                onBackupQueued()
+                                                gallery.backUp(media)
+                                            },
+                                            onToggleSelection = gallery::toggleSelection,
+                                            onToggleDay = gallery::toggleDay,
+                                            onClearSelection = gallery::clearSelection,
+                                            onBackUpSelected = {
+                                                onBackupQueued()
+                                                gallery.backUpSelected()
+                                            },
+                                            onOpen = gallery::open,
+                                            onClearAlbum = gallery::clearAlbum,
+                                            padding = padding,
+                                        )
+                                    },
+                                    albums = { padding ->
+                                        AlbumsScreen(
+                                            albums = galleryState.albums,
+                                            loading = galleryState.albumsLoading,
+                                            // An album is a filter on the photo
+                                            // grid, so opening one has to move
+                                            // the user there — leaving them on
+                                            // this tab would apply a filter they
+                                            // cannot see.
+                                            onOpen = { album ->
+                                                gallery.openAlbum(album)
+                                                tab = Tab.Home
+                                            },
+                                            padding = padding,
+                                        )
                                     },
                                     profile = { padding ->
                                         ProfileScreen(
