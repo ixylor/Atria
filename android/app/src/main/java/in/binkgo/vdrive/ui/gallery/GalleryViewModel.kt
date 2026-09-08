@@ -147,9 +147,26 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             .stateIn(viewModelScope, SharingStarted.Eagerly, GalleryState())
 
     init {
-        // So a relaunch shows outstanding work before the user touches
-        // anything — which is the entire point of persisting the queue.
-        viewModelScope.launch { queue.hydrate() }
+        viewModelScope.launch {
+            // So a relaunch shows outstanding work before the user touches
+            // anything — which is the entire point of persisting the queue.
+            queue.hydrate()
+
+            // Then unstick it. The worker recovers stranded entries when it
+            // starts, but nothing restarts the worker if WorkManager already
+            // considers the run finished — so without this the app can sit
+            // showing a spinner that will never move until the user happens to
+            // queue something else.
+            //
+            // Guarded on being idle: doing this while an upload is genuinely in
+            // flight would knock its progress back to zero.
+            if (BackupScheduler.isIdle(getApplication())) {
+                queue.recoverStranded()
+                if (queue.entries.value.any { it.status == QueueStatus.Queued }) {
+                    BackupScheduler.ensureRunning(getApplication())
+                }
+            }
+        }
     }
 
     fun onPermissionResult(granted: Boolean) {

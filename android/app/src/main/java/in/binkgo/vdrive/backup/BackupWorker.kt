@@ -77,7 +77,7 @@ class BackupWorker(appContext: Context, params: WorkerParameters) :
                     }
 
                     is UploadOutcome.Failed ->
-                        if (BackupOutcome.isRetryable(outcome.code)) {
+                        if (BackupOutcome.shouldRetry(outcome.code, entry.attempts)) {
                             queue.markRetryable(entry.mediaId)
                             retryNeeded = true
                             // Stop the whole drain rather than continue. When
@@ -86,7 +86,12 @@ class BackupWorker(appContext: Context, params: WorkerParameters) :
                             // its attempt counter on one outage.
                             break
                         } else {
-                            // One unreadable file must not stop the queue.
+                            // Either the file itself is the problem, or a
+                            // retryable one has now used up its attempts. Both
+                            // are things the user has to be shown: one
+                            // unreadable file must not stop the queue, and an
+                            // item retrying invisibly forever looks like a
+                            // stall rather than a failure.
                             queue.markFailed(entry.mediaId, outcome.code)
                         }
                 }

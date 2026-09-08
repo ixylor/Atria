@@ -8,6 +8,8 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The only thing that starts a backup run.
@@ -17,6 +19,32 @@ import java.util.concurrent.TimeUnit
  * queue are one action from the UI's point of view.
  */
 object BackupScheduler {
+
+    /**
+     * Whether no backup run is scheduled, waiting or running.
+     *
+     * Asked before recovering entries stuck in `Uploading`, because the answer
+     * decides whether such an entry is residue from a killed process or an
+     * upload that is genuinely in flight right now. Recovering the second kind
+     * would reset a live upload's progress to zero in the UI.
+     *
+     * Blocking `get()` on WorkManager's future, moved off the main thread. The
+     * suspending wrapper for this lives in `work-runtime-ktx`, which this
+     * project does not depend on for one call.
+     */
+    suspend fun isIdle(context: Context): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                    WorkManager.getInstance(context.applicationContext)
+                        .getWorkInfosForUniqueWork(BackupWorker.UNIQUE_NAME)
+                        .get()
+                        .none { !it.state.isFinished }
+                }
+                // If WorkManager cannot say, assume something is running. The
+                // cost of being wrong that way is a delayed recovery; the other
+                // way it is a live upload knocked back to the start.
+                .getOrDefault(false)
+        }
 
     /**
      * Stops the run in progress.

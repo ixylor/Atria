@@ -18,6 +18,29 @@ object BackupOutcome {
         setOf("offline", "unauthorized", "storage-unavailable", "rate-limited", "retries-exhausted")
 
     /**
+     * How many goes an item gets before a retryable failure is reported as a
+     * real one.
+     *
+     * A cap exists because retrying in silence forever is indistinguishable
+     * from being stuck: the tile spins, the count never falls, and nothing ever
+     * explains why. Five attempts against WorkManager's exponential backoff is
+     * roughly half an hour of trying, which is long enough to ride out a tunnel
+     * restart or a walk through a dead spot.
+     */
+    const val MAX_ATTEMPTS = 5
+
+    /**
+     * Whether this failure is worth another go, given how many have already
+     * been spent on the item.
+     *
+     * Separate from [isRetryable] because the two questions are different: what
+     * kind of failure this is never changes, but whether to keep going depends
+     * on history.
+     */
+    fun shouldRetry(code: String, attemptsSoFar: Int): Boolean =
+        isRetryable(code) && attemptsSoFar + 1 < MAX_ATTEMPTS
+
+    /**
      * `unauthorized` is retryable on purpose: it means the session lapsed, not
      * that the photo cannot be backed up. The worker stops the run when it sees
      * one — draining a queue that will 401 on every item is pointless — and the

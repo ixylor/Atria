@@ -35,6 +35,21 @@ class BackupOutcomeTest {
     }
 
     @Test
+    fun `a retryable failure gives up eventually rather than retrying forever`() {
+        // Retrying in silence forever is indistinguishable from being stuck.
+        // After enough goes the user needs to see it and decide.
+        assertTrue(BackupOutcome.shouldRetry("offline", attemptsSoFar = 0))
+        assertTrue(BackupOutcome.shouldRetry("offline", attemptsSoFar = 3))
+        assertFalse(BackupOutcome.shouldRetry("offline", attemptsSoFar = 4))
+        assertFalse(BackupOutcome.shouldRetry("unauthorized", attemptsSoFar = 9))
+    }
+
+    @Test
+    fun `a terminal failure is never retried, however few attempts have been made`() {
+        assertFalse(BackupOutcome.shouldRetry("chunk-corrupt", attemptsSoFar = 0))
+    }
+
+    @Test
     fun `an unrecognised slug is terminal`() {
         // Guessing that an unknown failure will fix itself is how an item
         // retries forever. A slug we do not know is one a human should see.
