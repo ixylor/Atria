@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { db } from "@/lib/db"
 import { album, albumItem, albumShare, node, preview } from "@/lib/db/schema"
@@ -66,33 +67,49 @@ export async function ownedFileIds(ownerId: string, nodeIds: string[]): Promise<
   return nodeIds.filter((id) => owned.has(id))
 }
 
+/**
+ * Creates the album and fills it as one unit.
+ *
+ * `db.batch`, not `db.transaction`: the Neon HTTP driver has no transactions
+ * and throws outright if asked for one. Batch does map to a real transaction
+ * server-side, so a failure to insert the items cannot leave a stranded empty
+ * album holding the name — which would then collide with the retry.
+ *
+ * The price of batch is that statements cannot read each other's results, so
+ * the id is generated here instead of coming back from the insert. A v4 uuid
+ * from `randomUUID` is the same thing `gen_random_uuid()` would have produced.
+ */
 export async function createAlbum(
   ownerId: string,
   name: string,
   nodeIds: string[],
 ): Promise<AlbumSummary> {
   const permitted = await ownedFileIds(ownerId, nodeIds)
+  const id = randomUUID()
+  const coverNodeId = permitted[0] ?? null
 
-  return db.transaction(async (tx) => {
-    const [created] = await tx
-      .insert(album)
-      .values({ ownerId, name, coverNodeId: permitted[0] ?? null })
-      .returning({ id: album.id, name: album.name, updatedAt: album.updatedAt })
+  const insertAlbum = db
+    .insert(album)
+    .values({ id, ownerId, name, coverNodeId })
+    .returning({ updatedAt: album.updatedAt })
 
-    if (permitted.length > 0) {
-      await tx
-        .insert(albumItem)
-        .values(permitted.map((nodeId, position) => ({ albumId: created.id, nodeId, position })))
-    }
+  const rows =
+    permitted.length === 0
+      ? await db.batch([insertAlbum])
+      : await db.batch([
+          insertAlbum,
+          db
+            .insert(albumItem)
+            .values(permitted.map((nodeId, position) => ({ albumId: id, nodeId, position }))),
+        ])
 
-    return {
-      id: created.id,
-      name: created.name,
-      itemCount: permitted.length,
-      coverNodeId: permitted[0] ?? null,
-      updatedAt: created.updatedAt,
-    }
-  })
+  return {
+    id,
+    name,
+    itemCount: permitted.length,
+    coverNodeId,
+    updatedAt: rows[0][0].updatedAt,
+  }
 }
 
 export async function listAlbums(ownerId: string): Promise<AlbumSummary[]> {
@@ -159,6 +176,16 @@ export async function albumContains(albumId: string, nodeId: string): Promise<bo
   return rows.length > 0
 }
 
+/**
+ * Appends photos to an album.
+ *
+ * The next position is read before the writes rather than inside them,
+ * because `db.batch` cannot feed one statement's result into the next and the
+ * driver has no transactions. Two concurrent adds can therefore compute the
+ * same starting position — which is harmless here: position only orders the
+ * grid, and `listAlbumPhotos` already breaks ties on `addedAt`. Paying for
+ * strict ordering would mean a lock, for a tie nobody can see.
+ */
 export async function addAlbumItems(
   albumId: string,
   ownerId: string,
@@ -167,15 +194,13 @@ export async function addAlbumItems(
   const permitted = await ownedFileIds(ownerId, nodeIds)
   if (permitted.length === 0) return 0
 
-  return db.transaction(async (tx) => {
-    // Append after whatever is already there, so an add never reshuffles the
-    // existing order.
-    const [{ next }] = await tx
-      .select({ next: sql<number>`coalesce(max(${albumItem.position}), -1) + 1` })
-      .from(albumItem)
-      .where(eq(albumItem.albumId, albumId))
+  const [{ next }] = await db
+    .select({ next: sql<number>`coalesce(max(${albumItem.position}), -1) + 1` })
+    .from(albumItem)
+    .where(eq(albumItem.albumId, albumId))
 
-    const inserted = await tx
+  const [inserted] = await db.batch([
+    db
       .insert(albumItem)
       .values(
         permitted.map((nodeId, offset) => ({
@@ -187,21 +212,19 @@ export async function addAlbumItems(
       // Re-adding a photo already in the album is the user asking for a state
       // that already holds, not an error.
       .onConflictDoNothing({ target: [albumItem.albumId, albumItem.nodeId] })
-      .returning({ id: albumItem.id })
-
-    await tx
+      .returning({ id: albumItem.id }),
+    db
       .update(album)
       .set({
         updatedAt: new Date(),
         // An album created empty gets its cover from the first thing added.
         coverNodeId: sql`coalesce(${album.coverNodeId}, ${permitted[0]}::uuid)`,
       })
-      .where(eq(album.id, albumId))
+      .where(eq(album.id, albumId)),
+  ])
 
-    return inserted.length
-  })
+  return inserted.length
 }
-
 export async function removeAlbumItems(albumId: string, nodeIds: string[]): Promise<number> {
   if (nodeIds.length === 0) return 0
 

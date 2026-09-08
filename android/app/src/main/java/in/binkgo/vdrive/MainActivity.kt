@@ -31,7 +31,8 @@ import `in`.binkgo.vdrive.ui.AppViewModel
 import `in`.binkgo.vdrive.ui.HomeShell
 import `in`.binkgo.vdrive.ui.Tab
 import `in`.binkgo.vdrive.ui.albums.AlbumsScreen
-import `in`.binkgo.vdrive.ui.drive.RemoteGalleryScreen
+import `in`.binkgo.vdrive.ui.drive.DriveAlbumsViewModel
+import `in`.binkgo.vdrive.ui.drive.DriveTab
 import `in`.binkgo.vdrive.ui.drive.RemoteGalleryViewModel
 import `in`.binkgo.vdrive.ui.drive.RemoteViewer
 import `in`.binkgo.vdrive.ui.ProfileScreen
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private val gallery: GalleryViewModel by viewModels()
     private val onboarding: OnboardingViewModel by viewModels()
     private val remoteGallery: RemoteGalleryViewModel by viewModels()
+    private val driveAlbums: DriveAlbumsViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +60,24 @@ class MainActivity : ComponentActivity() {
                 val link by viewModel.openLink.collectAsState()
                 val galleryState by gallery.state.collectAsState()
                 val remoteState by remoteGallery.state.collectAsState()
+                val albumsState by driveAlbums.state.collectAsState()
+
+                // Handing a link to the share sheet is an Activity's job,
+                // not a view model's. The state field is cleared as soon as
+                // it is consumed, so a rotation cannot fire the sheet twice.
+                LaunchedEffect(albumsState.linkToShare) {
+                    albumsState.linkToShare?.let { link ->
+                        shareLink(link)
+                        driveAlbums.linkShared()
+                    }
+                }
+
+                LaunchedEffect(albumsState.message) {
+                    albumsState.message?.let { text ->
+                        Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
+                        driveAlbums.messageShown()
+                    }
+                }
 
                 // The viewer paints the whole window black, status bar
                 // included, so its icons have to be light there whatever the
@@ -237,10 +257,29 @@ class MainActivity : ComponentActivity() {
                                         LaunchedEffect(Unit) {
                                             if (!remoteState.loadedOnce) remoteGallery.refresh()
                                         }
-                                        RemoteGalleryScreen(
-                                            state = remoteState,
+                                        DriveTab(
+                                            gallery = remoteState,
+                                            albums = albumsState,
                                             onLoadMore = remoteGallery::loadMore,
-                                            onOpen = remoteGallery::open,
+                                            onOpenPhoto = remoteGallery::open,
+                                            onStartSelecting = remoteGallery::startSelecting,
+                                            onClearSelection = remoteGallery::clearSelection,
+                                            onCreateAlbum = { name ->
+                                                driveAlbums.createFromSelection(
+                                                    name = name,
+                                                    nodeIds =
+                                                        remoteState.selected.orEmpty().toList(),
+                                                    onCreated = remoteGallery::clearSelection,
+                                                )
+                                            },
+                                            onRefreshAlbums = driveAlbums::refresh,
+                                            onOpenAlbum = driveAlbums::open,
+                                            onCloseAlbum = driveAlbums::closeAlbum,
+                                            onCreateLink = driveAlbums::createPublicLink,
+                                            onShareTelegram = driveAlbums::shareWithTelegram,
+                                            onShareExisting = driveAlbums::shareExistingLink,
+                                            onRevoke = driveAlbums::revoke,
+                                            onDeleteAlbum = driveAlbums::deleteOpenAlbum,
                                             padding = padding,
                                         )
                                     },
@@ -298,6 +337,7 @@ class MainActivity : ComponentActivity() {
                                     RemoteViewer(
                                         item = item,
                                         previewUrl = remoteState.previewUrl(item),
+                                        original = remoteState.original,
                                         onClose = remoteGallery::closeViewer,
                                     )
                                 }
@@ -334,4 +374,21 @@ private fun ComponentActivity.playWithSystemPlayer(media: LocalMedia) {
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "No video player installed", Toast.LENGTH_SHORT).show()
     }
+}
+
+/**
+ * Offers a share link to whatever the user shares with.
+ *
+ * `ACTION_SEND` with a chooser rather than copying to the clipboard: the
+ * point of making a link is to send it to someone, and a clipboard copy makes
+ * the user find the app themselves. The chooser is explicit so a previously
+ * chosen default cannot swallow the link silently.
+ */
+private fun ComponentActivity.shareLink(link: String) {
+    val intent =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, link)
+        }
+    startActivity(Intent.createChooser(intent, "Share album"))
 }

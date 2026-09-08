@@ -2,6 +2,8 @@ package `in`.binkgo.vdrive.drive
 
 import `in`.binkgo.vdrive.net.ApiClient
 import `in`.binkgo.vdrive.net.ApiResult
+import `in`.binkgo.vdrive.ui.isoToMillis
+import java.io.ByteArrayOutputStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -26,6 +28,13 @@ data class RemoteMedia(
 ) {
     val isVideo: Boolean
         get() = mimeType?.startsWith("video/") == true
+
+    /**
+     * When the file was uploaded, for day grouping. Null when the stamp is
+     * unparseable, which the grid treats as "no day" rather than crashing.
+     */
+    val createdAtMillis: Long?
+        get() = isoToMillis(createdAt)
 }
 
 @Serializable
@@ -70,4 +79,43 @@ class RemoteMediaRepository(private val api: ApiClient) {
      */
     private fun encode(cursor: String): String =
         java.net.URLEncoder.encode(cursor, Charsets.UTF_8.name())
+
+    /**
+     * Reassembles one file's original bytes, chunk by chunk.
+     *
+     * Strictly serial, matching the web downloader and the uploader: there is
+     * one storage channel and Telegram's one-message-per-second guidance means
+     * parallel requests would only earn 429s.
+     *
+     * A missing chunk abandons the whole file and answers null. A partially
+     * reassembled image is not a smaller image, it is a corrupt one, and
+     * handing that to a decoder shows a mangled photo instead of an honest
+     * failure.
+     */
+    suspend fun original(nodeId: String, size: Long): ByteArray? {
+        val total = totalChunksFor(size)
+        if (total == 0) return ByteArray(0)
+
+        val assembled = ByteArrayOutputStream(size.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        for (index in 0 until total) {
+            val bytes = api.getBytes("/api/files/$nodeId/chunk/$index") ?: return null
+            assembled.write(bytes)
+        }
+        return assembled.toByteArray()
+    }
+
+    companion object {
+        /**
+         * Mirrors `CHUNK_SIZE` in `lib/upload/rules.ts`.
+         *
+         * Duplicated rather than fetched because a download has no upload
+         * session to carry it, and an endpoint returning one number would be a
+         * second source of truth for a constant that cannot change without a
+         * migration anyway. The web downloader duplicates it the same way.
+         */
+        const val CHUNK_SIZE = 4 * 1024 * 1024
+
+        fun totalChunksFor(size: Long): Int =
+            if (size <= 0) 0 else ((size + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt()
+    }
 }

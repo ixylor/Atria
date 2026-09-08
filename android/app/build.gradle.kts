@@ -19,10 +19,14 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // Production by default, for every build type. The emulator alias
+        // used to be the debug default, which meant a debug APK on a real
+        // phone pointed at an address that device cannot reach. Override with
+        // -Pvdrive.serverUrl=... when deliberately testing another server.
         buildConfigField(
             "String",
             "DEFAULT_SERVER_URL",
-            "\"${project.findProperty("vdrive.serverUrl") ?: "http://10.0.2.2:3000"}\"",
+            "\"${project.findProperty("vdrive.serverUrl") ?: "https://v-drive-eight.vercel.app"}\"",
         )
 
         // The onboarding copy has to name the bot the user is adding to their

@@ -60,6 +60,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Scale
 import `in`.binkgo.vdrive.media.LocalMedia
+import `in`.binkgo.vdrive.ui.dayLabel
+import `in`.binkgo.vdrive.ui.groupByDay
 import `in`.binkgo.vdrive.ui.theme.VDriveBrand
 
 /** How close to the end of the grid triggers the next page. */
@@ -116,7 +118,11 @@ fun GalleryScreen(
         snapshotFlow { shouldLoadMore.value }.collect { if (it) onLoadMore() }
     }
 
-    val sections = remember(state.media) { groupByDay(state.media) }
+    val sections =
+        remember(state.media) {
+            // Shared with the v-drive grid so the two cannot drift apart.
+            groupByDay(state.media, millisOf = { it.dateModified * 1_000 }, labelOf = ::dayLabel)
+        }
     val pending =
         remember(state.media, state.index, state.tiles) {
             state.media.count { state.stateOf(it) is TileState.NotBackedUp }
@@ -583,26 +589,3 @@ private fun PermissionWall(asked: Boolean, onGrantPermission: () -> Unit) {
     }
 }
 
-/**
- * Groups items into Photos-style day sections.
- *
- * The list arrives newest-first from MediaStore, so grouping preserves that
- * order without a sort. `LinkedHashMap` is load-bearing here — a plain map would
- * lose it and scatter the sections.
- */
-private fun groupByDay(media: List<LocalMedia>): Map<String, List<LocalMedia>> {
-    val sections = LinkedHashMap<String, MutableList<LocalMedia>>()
-    for (item in media) {
-        val millis = item.dateModified * 1_000
-        val label =
-            DateUtils.getRelativeTimeSpanString(
-                    millis,
-                    System.currentTimeMillis(),
-                    DateUtils.DAY_IN_MILLIS,
-                    DateUtils.FORMAT_ABBREV_RELATIVE,
-                )
-                .toString()
-        sections.getOrPut(label) { mutableListOf() }.add(item)
-    }
-    return sections
-}

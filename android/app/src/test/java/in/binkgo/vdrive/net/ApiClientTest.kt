@@ -145,4 +145,42 @@ class ServerUrlTest {
     fun `a trailing slash is trimmed`() {
         assertEquals("https://drive.example.com", ServerUrl.resolve("https://drive.example.com/"))
     }
+
+    @Test
+    fun `the build default is production, not an emulator alias`() {
+        // A debug APK on a real phone used to point at 10.0.2.2, which only
+        // the emulator can reach.
+        assertEquals("https://v-drive-eight.vercel.app", BuildConfig.DEFAULT_SERVER_URL)
+    }
+
+    /**
+     * Tunnels were how the app was reached before it had a deployment, and
+     * those addresses are saved on the device. They die when the tunnel
+     * restarts, so an install still holding one talks to nothing — which looks
+     * like a broken app rather than a stale setting the user could clear.
+     */
+    @Test
+    fun `a saved tunnel address is discarded for the real server`() {
+        val default = BuildConfig.DEFAULT_SERVER_URL
+
+        assertEquals(default, ServerUrl.resolve("https://75ae-2401-4900.ngrok-free.app"))
+        assertEquals(default, ServerUrl.resolve("https://abc123.ngrok.io"))
+        assertEquals(default, ServerUrl.resolve("https://xyz.ngrok.app"))
+        assertEquals(default, ServerUrl.resolve("https://demo.loca.lt"))
+        assertEquals(default, ServerUrl.resolve("https://foo.trycloudflare.com"))
+    }
+
+    @Test
+    fun `an ordinary host that merely contains the word is left alone`() {
+        assertEquals(
+            "https://ngrokked.example.com",
+            ServerUrl.resolve("https://ngrokked.example.com"),
+        )
+    }
+
+    /** A LAN address is a deliberate choice, not dead residue. */
+    @Test
+    fun `a local address is kept`() {
+        assertEquals("http://192.168.1.20:3000", ServerUrl.resolve("http://192.168.1.20:3000"))
+    }
 }
