@@ -22,7 +22,15 @@ import `in`.binkgo.vdrive.media.LocalMedia
  */
 class BackupIndex private constructor(private val keys: Set<String>) {
 
-    fun isBackedUp(media: LocalMedia): Boolean = key(media.name, media.size) in keys
+    fun isBackedUp(media: LocalMedia): Boolean = isBackedUp(media.name, media.size)
+
+    /**
+     * The same question asked without a [LocalMedia]. The backup queue stores
+     * primitives so its logic stays testable off-device, and building a
+     * throwaway [LocalMedia] just to ask this would drag `android.net.Uri` back
+     * into that path.
+     */
+    fun isBackedUp(name: String, size: Long): Boolean = key(name, size) in keys
 
     /** A copy of this index with one more file counted as present. */
     fun plus(media: LocalMedia): BackupIndex = BackupIndex(keys + key(media.name, media.size))
