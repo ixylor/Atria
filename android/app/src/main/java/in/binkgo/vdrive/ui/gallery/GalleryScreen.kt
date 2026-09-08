@@ -92,11 +92,14 @@ fun GalleryScreen(
     // while it is open.
     BackHandler(enabled = state.selectionMode, onBack = onClearSelection)
 
-    // Deliberately NOT rememberLazyGridState: that saves the scroll offset and
-    // restores it on relaunch, and since the grid is re-paged from empty on
-    // every launch, the restored index gets applied once items arrive and
-    // slams the user to the bottom of the list. Starting at the top is both
-    // correct here and what Photos does.
+    // Not rememberLazyGridState, because the grid is re-paged from empty on
+    // every launch and there is no saved offset worth restoring against a list
+    // that does not exist yet. Starting at the top is what Photos does.
+    //
+    // This is NOT what caused the old jump past the first hundred photos. That
+    // was the loading footer being the only item in an empty grid — see the
+    // footer below. The previous version of this comment blamed saved-state
+    // restoration, which sent the first investigation down the wrong path.
     val grid = remember { LazyGridState() }
 
     // Paging is driven by how far the user has scrolled rather than by the last
