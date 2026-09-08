@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +34,8 @@ import `in`.binkgo.vdrive.ui.albums.AlbumsScreen
 import `in`.binkgo.vdrive.ui.ProfileScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryScreen
 import `in`.binkgo.vdrive.ui.gallery.GalleryViewModel
+import `in`.binkgo.vdrive.ui.theme.SystemBarIcons
+import `in`.binkgo.vdrive.ui.theme.VDriveTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
@@ -42,11 +45,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Surface {
-                    val state by viewModel.state.collectAsState()
-                    val link by viewModel.openLink.collectAsState()
-                    val galleryState by gallery.state.collectAsState()
+            val darkTheme = isSystemInDarkTheme()
+            VDriveTheme(darkTheme = darkTheme) {
+                val state by viewModel.state.collectAsState()
+                val link by viewModel.openLink.collectAsState()
+                val galleryState by gallery.state.collectAsState()
+
+                // The viewer paints the whole window black, status bar
+                // included, so its icons have to be light there whatever the
+                // phone's own light/dark setting says.
+                SystemBarIcons(lightIcons = darkTheme || galleryState.viewing != null)
+
+                Surface(color = MaterialTheme.colorScheme.background) {
 
                     val permissionLauncher =
                         rememberLauncherForActivityResult(
@@ -147,6 +157,7 @@ class MainActivity : ComponentActivity() {
                                         onBackupQueued()
                                         gallery.backUp(item)
                                     },
+                                    onCancelBackup = { item -> gallery.cancelBackup(item.id) },
                                     onPlay = { item -> playWithSystemPlayer(item) },
                                     onLoadMore = gallery::loadMore,
                                     onClose = gallery::closeViewer,
@@ -208,6 +219,7 @@ class MainActivity : ComponentActivity() {
                                                 onBackupQueued()
                                                 gallery.retryFailed()
                                             },
+                                            onCancelAll = gallery::cancelAllBackups,
                                             onServerUrlChange = { url ->
                                                 AppGraph.setServerUrl(this@MainActivity, url)
                                                 viewModel.restore()

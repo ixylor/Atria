@@ -1,5 +1,7 @@
 package `in`.binkgo.vdrive.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -15,8 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -26,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,9 +38,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import `in`.binkgo.vdrive.R
 import `in`.binkgo.vdrive.auth.SignedInUser
@@ -52,6 +57,11 @@ import `in`.binkgo.vdrive.ui.settings.serverUrlFromScan
  * the view model rather than in the gallery screen, so they keep going while
  * the user is on another tab — and without somewhere to report that, the work
  * would be invisible the moment they navigate away.
+ *
+ * Three different shapes of thing, given three different treatments rather than
+ * four identical cards: the queue is a filled panel because it is the live one,
+ * the totals are a plain list because they are facts, and the server sits in an
+ * outlined box because it is the only thing here that can break the app.
  */
 @Composable
 fun ProfileScreen(
@@ -60,6 +70,7 @@ fun ProfileScreen(
     gallery: GalleryState,
     serverUrl: String,
     onRetryFailed: () -> Unit,
+    onCancelAll: () -> Unit,
     onServerUrlChange: (String) -> Unit,
     onServerUrlReset: () -> Unit,
     padding: PaddingValues,
@@ -69,178 +80,259 @@ fun ProfileScreen(
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(padding)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(28.dp),
     ) {
-        Text("You", style = MaterialTheme.typography.headlineSmall)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("You", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                user?.name?.takeIf { it.isNotBlank() } ?: "Signed in",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+            Text(
+                "Signed in with Telegram",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BackupPanel(gallery = gallery, onRetryFailed = onRetryFailed, onCancelAll = onCancelAll)
+
+        Column {
+            SectionLabel("In v-drive")
+            FactRow("Files", summary.fileCount.toString())
+            FactRow("Stored", formatBytes(summary.totalBytes))
+            FactRow("Loaded from this device", gallery.media.size.toString())
+        }
+
+        ServerSettings(
+            serverUrl = serverUrl,
+            onServerUrlChange = onServerUrlChange,
+            onServerUrlReset = onServerUrlReset,
+        )
+    }
+}
+
+/**
+ * The live one, so it is the one that gets filled.
+ *
+ * When there is nothing to do it says so in Signal and stops asking for
+ * attention: an idle queue is the state the user wants to be in, and it should
+ * look like a result rather than an empty widget.
+ */
+@Composable
+private fun BackupPanel(gallery: GalleryState, onRetryFailed: () -> Unit, onCancelAll: () -> Unit) {
+    val outstanding = gallery.uploadingCount + gallery.queued
+
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (outstanding > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    user?.name ?: "Signed in",
+                    // One at a time is deliberate — the server has a single
+                    // Telegram storage channel — so this reads as "1 of N",
+                    // not "N at once".
+                    if (outstanding == 1) "1 still to back up" else "$outstanding still to back up",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                // Low emphasis on purpose. Stopping is always available but it
+                // is never the thing the user came here to do.
+                TextButton(onClick = onCancelAll) { Text("Stop backing up") }
+            }
+
+            gallery.activeProgress?.let { progress ->
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(MaterialTheme.shapes.small),
                 )
                 Text(
-                    "Telegram account",
+                    "Current file ${(progress * 100).toInt()}%",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "Nothing waiting to back up",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
         }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Backing up", style = MaterialTheme.typography.titleMedium)
+        if (gallery.doneThisSessionCount > 0) {
+            Text(
+                "${gallery.doneThisSessionCount} backed up since you opened the app",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
-                val outstanding = gallery.uploadingCount + gallery.queued
-                if (outstanding > 0) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            // One at a time is deliberate — the server has a
-                            // single Telegram storage channel — so this reads
-                            // as "1 of N", not "N at once".
-                            "$outstanding remaining",
-                            style = MaterialTheme.typography.bodyMedium,
+        if (gallery.failedCount > 0) {
+            HorizontalDivider(
+                Modifier.padding(vertical = 6.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Text(
+                if (gallery.failedCount == 1) "1 didn't upload"
+                else "${gallery.failedCount} didn't upload",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+            OutlinedButton(
+                onClick = onRetryFailed,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                Text("Try again")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerSettings(
+    serverUrl: String,
+    onServerUrlChange: (String) -> Unit,
+    onServerUrlReset: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = MaterialTheme.shapes.large,
+            )
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Server", style = MaterialTheme.typography.titleMedium)
+        Text(
+            // Editable rather than just displayed: the address is otherwise
+            // compiled into the APK, so a tunnel URL change or a build from the
+            // IDE silently strands the app on an address it cannot reach.
+            "Change this when the tunnel address changes, instead of reinstalling.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
+        var scanError by remember { mutableStateOf<String?>(null) }
+        val context = LocalContext.current
+
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = { Text("Server address") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.small,
+            // Scanning fills the field rather than saving straight away, so a
+            // mis-scan is visible and correctable before it signs the user out
+            // of a working server.
+            trailingIcon = {
+                IconButton(
+                    onClick = {
+                        scanError = null
+                        QrScan.start(
+                            context = context,
+                            onResult = { raw ->
+                                val url = serverUrlFromScan(raw)
+                                if (url == null) {
+                                    scanError = "That code isn't a web address."
+                                } else {
+                                    draft = url
+                                }
+                            },
+                            onError = { scanError = it },
                         )
                     }
-                    gallery.activeProgress?.let { progress ->
-                        LinearProgressIndicator(
-                            progress = { progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                        )
-                        Text(
-                            "Current file ${(progress * 100).toInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    Text(
-                        "Nothing in the queue",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_qr_scan),
+                        contentDescription = "Scan a QR code",
                     )
                 }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
 
-                if (gallery.doneThisSessionCount > 0) {
-                    Text(
-                        "${gallery.doneThisSessionCount} backed up since you opened the app",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        scanError?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
 
-                if (gallery.failedCount > 0) {
-                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                    Text(
-                        "${gallery.failedCount} failed",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    OutlinedButton(onClick = onRetryFailed, modifier = Modifier.padding(top = 4.dp)) {
-                        Text("Retry failed")
-                    }
-                }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 2.dp),
+        ) {
+            Button(
+                onClick = { onServerUrlChange(draft) },
+                shape = MaterialTheme.shapes.small,
+                // A blank field would resolve to the build default, which looks
+                // like the save silently did nothing.
+                enabled = draft.isNotBlank() && draft.trimEnd('/') != serverUrl,
+            ) {
+                Text("Save and reconnect")
+            }
+            OutlinedButton(onClick = onServerUrlReset, shape = MaterialTheme.shapes.small) {
+                Text("Reset")
             }
         }
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("In v-drive", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "${summary.fileCount} files · ${formatBytes(summary.totalBytes)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    "On this device: ${gallery.media.size} loaded",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        Text(
+            "Saving signs you out — a session on one server means nothing on another.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
 
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Server", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    // Editable rather than just displayed: the address is
-                    // otherwise compiled into the APK, so a tunnel URL change
-                    // or a build from the IDE silently strands the app on an
-                    // address it cannot reach.
-                    "Change this when the tunnel URL changes, instead of reinstalling.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(bottom = 6.dp),
+    )
+}
 
-                var draft by remember(serverUrl) { mutableStateOf(serverUrl) }
-                var scanError by remember { mutableStateOf<String?>(null) }
-                val context = LocalContext.current
-
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = { Text("Server URL") },
-                    singleLine = true,
-                    // Scanning fills the field rather than saving straight
-                    // away, so a mis-scan is visible and correctable before it
-                    // signs the user out of a working server.
-                    trailingIcon = {
-                        IconButton(
-                            onClick = {
-                                scanError = null
-                                QrScan.start(
-                                    context = context,
-                                    onResult = { raw ->
-                                        val url = serverUrlFromScan(raw)
-                                        if (url == null) {
-                                            scanError = "That code isn't a web address."
-                                        } else {
-                                            draft = url
-                                        }
-                                    },
-                                    onError = { scanError = it },
-                                )
-                            }
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_qr_scan),
-                                contentDescription = "Scan a QR code",
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                scanError?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onServerUrlChange(draft) },
-                        // A blank field would resolve to the build default,
-                        // which looks like the save silently did nothing.
-                        enabled = draft.isNotBlank() && draft.trimEnd('/') != serverUrl,
-                    ) {
-                        Text("Save & reconnect")
-                    }
-                    OutlinedButton(onClick = onServerUrlReset) { Text("Reset") }
-                }
-
-                Text(
-                    "Saving signs you out — a session on one server means nothing on another.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+/** Label left, number right, hairline between. A fact is not a card. */
+@Composable
+private fun FactRow(label: String, value: String) {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(value, style = MaterialTheme.typography.titleSmall)
     }
 }
 

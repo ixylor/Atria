@@ -35,14 +35,17 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,6 +72,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import `in`.binkgo.vdrive.R
 import `in`.binkgo.vdrive.media.LocalMedia
+import `in`.binkgo.vdrive.ui.theme.VDriveBrand
 import kotlin.math.abs
 
 /** How far from the end of the loaded list a swipe should fetch the next page. */
@@ -96,6 +101,7 @@ fun MediaViewer(
     initialIndex: Int,
     tileOf: (LocalMedia) -> TileState,
     onBackUp: (LocalMedia) -> Unit,
+    onCancelBackup: (LocalMedia) -> Unit,
     onPlay: (LocalMedia) -> Unit,
     onLoadMore: () -> Unit,
     onClose: () -> Unit,
@@ -149,14 +155,14 @@ fun MediaViewer(
                 Modifier.align(Alignment.Center)
                     .size(72.dp)
                     .clip(CircleShape)
-                    .background(Color(0x66000000)),
+                    .background(VDriveBrand.PhotoScrim),
                 contentAlignment = Alignment.Center,
             ) {
                 IconButton(onClick = { onPlay(current) }) {
                     Icon(
                         Icons.Filled.PlayArrow,
                         contentDescription = "Play video",
-                        tint = Color.White,
+                        tint = VDriveBrand.OnPhoto,
                         modifier = Modifier.size(44.dp),
                     )
                 }
@@ -175,6 +181,7 @@ fun MediaViewer(
                 position = pager.currentPage + 1,
                 total = media.size,
                 onBackUp = { onBackUp(current) },
+                onCancelBackup = { onCancelBackup(current) },
                 onShowInfo = { infoFor = current },
                 onClose = onClose,
             )
@@ -199,32 +206,49 @@ private fun TopChrome(
     position: Int,
     total: Int,
     onBackUp: () -> Unit,
+    onCancelBackup: () -> Unit,
     onShowInfo: () -> Unit,
     onClose: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth()
-            // A scrim, not a bar: it keeps white controls legible over a bright
-            // photo without drawing a box the eye has to look past.
-            .background(Color(0x99000000))
+            // A gradient, not a bar: it keeps white controls legible over a
+            // bright photo and fades to nothing, so there is no edge for the
+            // eye to read as the top of the picture.
+            .background(
+                Brush.verticalGradient(
+                    0f to Color(0xB3000000),
+                    1f to Color.Transparent,
+                )
+            )
             .windowInsetsPadding(WindowInsets.systemBars)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close", tint = Color.White)
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Close",
+                tint = VDriveBrand.OnPhoto,
+            )
         }
 
         Text(
             "$position of $total",
-            color = Color(0xB3FFFFFF),
-            style = MaterialTheme.typography.bodySmall,
+            color = VDriveBrand.OnPhotoMuted,
+            style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.weight(1f).padding(start = 4.dp),
         )
 
         BackupAction(tile = tile, onBackUp = onBackUp)
         Spacer(Modifier.width(4.dp))
-        OverflowMenu(media = media, tile = tile, onShowInfo = onShowInfo, onBackUp = onBackUp)
+        OverflowMenu(
+            media = media,
+            tile = tile,
+            onShowInfo = onShowInfo,
+            onBackUp = onBackUp,
+            onCancelBackup = onCancelBackup,
+        )
     }
 }
 
@@ -239,40 +263,57 @@ private fun BackupAction(tile: TileState, onBackUp: () -> Unit) {
     when (tile) {
         TileState.BackedUp ->
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF00B3A4)),
+                Modifier.size(40.dp).clip(CircleShape).background(VDriveBrand.SignalOnPhoto),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Filled.Check,
                     contentDescription = "Backed up",
-                    tint = Color.White,
+                    tint = VDriveBrand.OnPhoto,
                     modifier = Modifier.size(22.dp),
                 )
             }
 
         TileState.NotBackedUp ->
-            SmallFloatingActionButton(onClick = onBackUp, containerColor = Color.White) {
+            SmallFloatingActionButton(
+                onClick = onBackUp,
+                containerColor = VDriveBrand.OnPhoto,
+                shape = CircleShape,
+                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+            ) {
                 Icon(
                     painterResource(R.drawable.ic_backup),
                     contentDescription = "Back up",
-                    tint = Color(0xFF1B2559),
+                    tint = VDriveBrand.Ink,
                 )
             }
 
         is TileState.Uploading ->
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(VDriveBrand.PhotoScrim),
+                contentAlignment = Alignment.Center,
+            ) {
                 CircularProgressIndicator(
                     progress = { tile.progress.coerceIn(0f, 1f) },
                     strokeWidth = 2.dp,
-                    color = Color.White,
+                    color = VDriveBrand.OnPhoto,
                     trackColor = Color(0x40FFFFFF),
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
 
         is TileState.Failed ->
-            SmallFloatingActionButton(onClick = onBackUp, containerColor = Color(0xFFB3261E)) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Try again", tint = Color.White)
+            SmallFloatingActionButton(
+                onClick = onBackUp,
+                containerColor = VDriveBrand.DangerOnPhoto,
+                shape = CircleShape,
+                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = "Try again",
+                    tint = VDriveBrand.OnPhoto,
+                )
             }
     }
 }
@@ -283,14 +324,23 @@ private fun OverflowMenu(
     tile: TileState,
     onShowInfo: () -> Unit,
     onBackUp: () -> Unit,
+    onCancelBackup: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
 
     Box {
         IconButton(onClick = { open = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = Color.White)
+            Icon(
+                Icons.Filled.MoreVert,
+                contentDescription = "More options",
+                tint = VDriveBrand.OnPhoto,
+            )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = MaterialTheme.shapes.small,
+        ) {
             DropdownMenuItem(
                 text = { Text("File details") },
                 onClick = {
@@ -298,6 +348,18 @@ private fun OverflowMenu(
                     onShowInfo()
                 },
             )
+            // No confirmation: whatever has already been sent stays on the
+            // server, so backing this item up again later picks up where the
+            // cancelled upload stopped rather than starting over.
+            if (tile is TileState.Uploading) {
+                DropdownMenuItem(
+                    text = { Text("Stop backing up") },
+                    onClick = {
+                        open = false
+                        onCancelBackup()
+                    },
+                )
+            }
             if (tile is TileState.Failed) {
                 DropdownMenuItem(
                     text = { Text("Try backing up again") },
@@ -314,12 +376,11 @@ private fun OverflowMenu(
 /** What the bottom caption used to say, moved to where it is asked for. */
 @Composable
 private fun InfoSheet(media: LocalMedia, onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Close") }
-        },
-        title = { Text("File details") },
+        shape = MaterialTheme.shapes.large,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        title = { Text("File details", style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DetailRow("Name", media.name)
