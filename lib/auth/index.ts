@@ -10,6 +10,9 @@ export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
   database: drizzleAdapter(db, { provider: "pg" }),
+  // baseURL is trusted implicitly; this adds the hosts the app is actually
+  // reached at when they differ (tunnel, LAN IP, preview deploy).
+  trustedOrigins: env.TRUSTED_ORIGINS,
   // Telegram is the only sign-in method (spec: "Telegram only"). No passwords
   // to reset, no email deliverability to operate.
   emailAndPassword: { enabled: false },
