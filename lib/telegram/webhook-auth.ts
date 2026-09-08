@@ -40,6 +40,44 @@ export type TelegramFrom = {
   first_name?: string
 }
 
+export type ChannelPromotion = {
+  chatId: string
+  title: string | null
+  /** The Telegram id of the person who added or promoted the bot. */
+  actorId: number
+}
+
+/**
+ * Pulls out the one `my_chat_member` shape that matters: the bot gaining
+ * post-capable admin rights in a channel. Everything else — a group, a
+ * demotion, a plain member — returns null, because only this case gives the bot
+ * a chat it can store chunks in.
+ *
+ * This update is the *only* push notification the Bot API offers about the
+ * chats a bot belongs to; there is no method to list them.
+ */
+export function extractChannelPromotion(update: unknown): ChannelPromotion | null {
+  if (typeof update !== "object" || update === null) return null
+  const event = (update as { my_chat_member?: unknown }).my_chat_member
+  if (typeof event !== "object" || event === null) return null
+
+  const { chat, from, new_chat_member } = event as Record<string, unknown>
+  if (typeof chat !== "object" || chat === null) return null
+  if (typeof from !== "object" || from === null) return null
+  if (typeof new_chat_member !== "object" || new_chat_member === null) return null
+
+  const { id, type, title } = chat as Record<string, unknown>
+  if (typeof id !== "number" || type !== "channel") return null
+
+  const actorId = (from as { id?: unknown }).id
+  if (typeof actorId !== "number") return null
+
+  const { status, can_post_messages } = new_chat_member as Record<string, unknown>
+  if (status !== "administrator" || can_post_messages !== true) return null
+
+  return { chatId: String(id), title: typeof title === "string" ? title : null, actorId }
+}
+
 export function extractFrom(update: unknown): TelegramFrom | null {
   if (typeof update !== "object" || update === null) return null
   const message = (update as { message?: unknown }).message

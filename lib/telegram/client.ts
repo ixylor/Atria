@@ -153,11 +153,43 @@ export function sendMessage(chatId: string | number, text: string) {
   return callTelegram<{ message_id: number }>("sendMessage", { chat_id: chatId, text })
 }
 
+export type TelegramChat = {
+  id: number
+  type: "private" | "group" | "supergroup" | "channel"
+  title?: string
+  username?: string
+}
+
+/** Accepts either `@name` or a numeric id, exactly as Telegram does. */
+export function getChat(chat: string) {
+  return callTelegram<TelegramChat>("getChat", { chat_id: chat })
+}
+
+export type TelegramChatMember = {
+  status: "creator" | "administrator" | "member" | "restricted" | "left" | "kicked"
+  /** Channels only, and only meaningful for an administrator. */
+  can_post_messages?: boolean
+}
+
+export function getChatMember(chat: string, userId: number) {
+  return callTelegram<TelegramChatMember>("getChatMember", { chat_id: chat, user_id: userId })
+}
+
+/**
+ * The bot's own identity. Needed because `getChatMember` asks about a specific
+ * user id, and there is no "am I an admin here" call.
+ */
+export function getMe() {
+  return callTelegram<{ id: number; username?: string }>("getMe")
+}
+
 export function setWebhook(url: string, secretToken: string) {
   return callTelegram<boolean>("setWebhook", {
     url,
     secret_token: secretToken,
-    // Only messages matter for login; anything else is wasted delivery.
-    allowed_updates: ["message"],
+    // `my_chat_member` is the *only* way the bot ever learns it was added to a
+    // channel — the Bot API cannot list the chats a bot belongs to — so losing
+    // it would leave manual claiming as the sole route into onboarding.
+    allowed_updates: ["message", "my_chat_member"],
   })
 }

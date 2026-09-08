@@ -1,6 +1,5 @@
 /**
- * One-shot setup: point the Telegram bot's webhook at this deployment and seed
- * the storage channel.
+ * One-shot setup: point the Telegram bot's webhook at this deployment.
  *
  * Deliberately self-contained plain .mjs. It runs outside Next.js, so it gets
  * neither the "@/" path alias nor TypeScript stripping; duplicating a dozen
@@ -11,15 +10,7 @@
 import { config } from "dotenv"
 config({ path: ".env.local", quiet: true })
 
-import { neon } from "@neondatabase/serverless"
-
-const {
-  TELEGRAM_BOT_TOKEN,
-  TELEGRAM_BOT_USERNAME,
-  TELEGRAM_WEBHOOK_SECRET,
-  TELEGRAM_STORAGE_CHAT_ID,
-  DATABASE_URL,
-} = process.env
+const { TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, TELEGRAM_WEBHOOK_SECRET } = process.env
 
 function required(name, value) {
   if (!value || value.startsWith("000000:") || value.startsWith("replace_with")) {
@@ -92,7 +83,10 @@ async function main() {
   await callTelegram("setWebhook", {
     url: webhookUrl,
     secret_token: TELEGRAM_WEBHOOK_SECRET,
-    allowed_updates: ["message"],
+    // `my_chat_member` is how a user's own storage channel is discovered — the
+    // Bot API cannot list the chats a bot belongs to, so without it onboarding
+    // has nothing but the manual claim endpoint to work from.
+    allowed_updates: ["message", "my_chat_member"],
   })
   console.log(`Webhook registered: ${webhookUrl}`)
 
@@ -102,31 +96,8 @@ async function main() {
   }
   console.log(`Webhook confirmed by getWebhookInfo${info.has_custom_certificate ? " (custom cert)" : ""}`)
 
-  if (!TELEGRAM_STORAGE_CHAT_ID) {
-    console.log("TELEGRAM_STORAGE_CHAT_ID not set — skipping storage channel seeding")
-    return
-  }
-
-  // Not fatal: the storage channel is only needed once uploads exist, and the
-  // webhook above is already registered. Aborting here would leave the useful
-  // half of the job done but the command reporting failure.
-  let chat
-  try {
-    chat = await callTelegram("getChat", { chat_id: TELEGRAM_STORAGE_CHAT_ID })
-  } catch (error) {
-    console.warn(`\nWARNING: storage chat ${TELEGRAM_STORAGE_CHAT_ID} is unreachable — ${error.message}`)
-    console.warn("The bot must be an admin of that chat. Private channel ids look like -100xxxxxxxxxx.")
-    console.warn("Not required until uploads are implemented; the webhook above is registered.\n")
-    return
-  }
-
-  const sql = neon(required("DATABASE_URL", DATABASE_URL))
-  await sql`
-    insert into storage_channel (chat_id, title)
-    values (${TELEGRAM_STORAGE_CHAT_ID}, ${chat.title ?? null})
-    on conflict (chat_id) do nothing
-  `
-  console.log(`Storage channel seeded: ${chat.title ?? TELEGRAM_STORAGE_CHAT_ID}`)
+  // No storage channel is seeded any more: every user picks their own during
+  // onboarding, and a row with no owner is one nobody can ever be routed to.
 }
 
 main().catch((error) => {

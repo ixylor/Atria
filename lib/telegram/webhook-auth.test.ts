@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { extractFrom, isValidWebhookSecret, parseStartPayload } from "./webhook-auth"
+import {
+  extractChannelPromotion,
+  extractFrom,
+  isValidWebhookSecret,
+  parseStartPayload,
+} from "./webhook-auth"
 
 describe("isValidWebhookSecret", () => {
   it("accepts the configured secret", () => {
@@ -74,5 +79,50 @@ describe("extractFrom", () => {
 
   it("returns null when the sender id is not a number", () => {
     expect(extractFrom({ message: { from: { id: "42" } } })).toBeNull()
+  })
+})
+
+describe("extractChannelPromotion", () => {
+  const promotion = {
+    my_chat_member: {
+      chat: { id: -1001234567890, type: "channel", title: "Vault" },
+      from: { id: 42, username: "vikas" },
+      new_chat_member: { status: "administrator", can_post_messages: true },
+    },
+  }
+
+  it("reports the channel and the person who promoted the bot", () => {
+    expect(extractChannelPromotion(promotion)).toEqual({
+      chatId: "-1001234567890",
+      title: "Vault",
+      actorId: 42,
+    })
+  })
+
+  it("ignores a group, which cannot serve as storage", () => {
+    const grouped = structuredClone(promotion)
+    grouped.my_chat_member.chat.type = "supergroup"
+
+    expect(extractChannelPromotion(grouped)).toBeNull()
+  })
+
+  // Being added without post rights leaves the bot unable to store anything,
+  // so it must not be recorded as a usable destination.
+  it("ignores an admin that may not post, and a demotion", () => {
+    const noPost = structuredClone(promotion)
+    noPost.my_chat_member.new_chat_member.can_post_messages = false
+    expect(extractChannelPromotion(noPost)).toBeNull()
+
+    const left = structuredClone(promotion)
+    left.my_chat_member.new_chat_member.status = "left"
+    expect(extractChannelPromotion(left)).toBeNull()
+  })
+
+  it("ignores an ordinary message update", () => {
+    expect(extractChannelPromotion({ message: { from: { id: 42 }, text: "hi" } })).toBeNull()
+  })
+
+  it("returns null for a non-object update", () => {
+    expect(extractChannelPromotion("nope")).toBeNull()
   })
 })
