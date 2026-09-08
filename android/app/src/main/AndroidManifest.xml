@@ -51,6 +51,17 @@
         android:name="android.permission.POST_NOTIFICATIONS"
         android:minSdkVersion="33" />
 
+    <!--
+      WorkManager declares SystemForegroundService with no foregroundServiceType,
+      and from API 34 startForeground() throws MissingForegroundServiceTypeException
+      when the type it is given is not also declared here. That throw happens
+      inside the service on the main thread, so the worker's own try/catch cannot
+      see it and the whole process dies — which looked exactly like the app
+      closing itself after every upload.
+
+      tools:node="merge" adds the attribute to WorkManager's own declaration
+      rather than replacing it.
+    -->
     <application
         android:name=".VDriveApp"
         android:allowBackup="true"
@@ -71,6 +82,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
     </application>
 
 </manifest>

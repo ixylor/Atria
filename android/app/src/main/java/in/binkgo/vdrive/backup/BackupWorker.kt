@@ -5,6 +5,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
@@ -101,12 +102,19 @@ class BackupWorker(appContext: Context, params: WorkerParameters) :
     /**
      * A denied notification permission is not a reason to stop backing up.
      *
-     * On API 33+ `setForeground` throws when POST_NOTIFICATIONS was refused,
-     * and on API 31+ it throws if the app is not allowed to start a foreground
-     * service from the background. Both mean "no progress bar", not "no
-     * backup".
+     * Checked up front rather than only caught, because the interesting failure
+     * is not catchable here: the promotion happens inside WorkManager's own
+     * service on the main thread, so an exception it raises kills the process
+     * instead of surfacing in this coroutine. Not asking is the only reliable
+     * way to not be killed.
+     *
+     * Without the promotion the work still runs — it just stops when the system
+     * reclaims the process, which is recoverable, unlike a crash.
      */
     private suspend fun setForegroundSafely(name: String, remaining: Int, fraction: Float) {
+        if (!NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()) {
+            return
+        }
         runCatching { setForeground(foregroundInfo(applicationContext, name, remaining, fraction)) }
             .onFailure { Log.w(TAG, "could not show backup progress", it) }
     }
