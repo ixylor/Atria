@@ -2,6 +2,7 @@ package `in`.binkgo.vdrive.ui.gallery
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -29,28 +31,36 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Scale
 import `in`.binkgo.vdrive.media.LocalMedia
+import `in`.binkgo.vdrive.ui.theme.VDriveBrand
 
 /** How close to the end of the grid triggers the next page. */
 private const val PREFETCH_ROWS = 12
@@ -201,19 +211,23 @@ fun GalleryScreen(
                         Modifier.fillMaxWidth().padding(24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(Modifier.size(28.dp))
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     }
                 }
             }
         }
 
             if (state.media.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.fillMaxSize().padding(horizontal = 40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     if (state.loading || state.hasMore) {
-                        CircularProgressIndicator(Modifier.size(28.dp))
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                     } else {
                         Text(
-                            "No photos or videos on this device yet.",
+                            "Nothing here yet. Photos and videos on this device show up as soon " +
+                                "as you take them.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -224,6 +238,14 @@ fun GalleryScreen(
     }
 }
 
+/**
+ * Title, and one sentence about the backup.
+ *
+ * One sentence, not a list of counts: the question this line answers is "are my
+ * photos safe", and answering it with two numbers and a separator makes the
+ * reader do the subtraction themselves. The tick is the only place Signal
+ * appears on this screen, which is what makes it worth looking at.
+ */
 @Composable
 private fun Header(
     title: String,
@@ -234,56 +256,96 @@ private fun Header(
     partialAccess: Boolean,
     onClearAlbum: (() -> Unit)?,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val allSafe = indexReady && queued == 0 && pending == 0 && loaded > 0
+
+    Column(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 title,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMedium,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
             if (onClearAlbum != null) {
-                TextButton(onClick = onClearAlbum) { Text("All photos") }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = onClearAlbum) { Text("Show all photos") }
             }
         }
-        Text(
-            text =
-                when {
-                    !indexReady -> "$loaded on this device · checking what's backed up…"
-                    queued > 0 -> "$queued waiting to back up"
-                    pending == 0 -> "$loaded on this device · all backed up"
-                    else -> "$loaded on this device · $pending not backed up"
-                },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (allSafe) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text =
+                    when {
+                        !indexReady -> "Checking what's already backed up…"
+                        queued > 0 -> "$queued still to back up"
+                        allSafe -> "All $loaded backed up"
+                        pending > 0 -> "$pending of $loaded not backed up yet"
+                        else -> "$loaded on this device"
+                    },
+                style = MaterialTheme.typography.bodyMedium,
+                color =
+                    if (allSafe) MaterialTheme.colorScheme.tertiary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         if (partialAccess) {
             // The gallery being short is the user's own choice here, not a bug,
             // and saying so prevents it reading as one.
             Text(
-                "Showing only the items you picked. Grant full access in settings to see everything.",
+                "You picked which items v-drive can see. Grant full access in Android settings " +
+                    "to show the rest.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier =
+                    Modifier.padding(top = 2.dp, end = 8.dp)
+                        .clip(MaterialTheme.shapes.small)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
     }
 }
 
-/** Replaces the header while items are picked, so the action sits where the count is. */
+/**
+ * Replaces the header while items are picked, so the action sits where the
+ * count is.
+ *
+ * It is given its own container colour on purpose: selection is a mode, and a
+ * mode the user cannot see they are in is how a long-press turns into a
+ * mystery.
+ */
 @Composable
 private fun SelectionBar(count: Int, onClear: () -> Unit, onBackUp: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(start = 6.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TextButton(onClick = onClear) { Text("Cancel") }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
-            "$count selected",
+            if (count == 1) "1 selected" else "$count selected",
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
         )
-        Button(onClick = onBackUp) { Text("Back up") }
+        Button(onClick = onBackUp, shape = MaterialTheme.shapes.small) { Text("Back up") }
     }
 }
 
@@ -295,13 +357,13 @@ private fun DayHeader(
     onToggleDay: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 22.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
         // Hidden once a day is fully backed up: offering "select all" for work
@@ -309,23 +371,50 @@ private fun DayHeader(
         if (selectable) {
             SelectCircle(
                 selected = allSelected,
+                onSurface = true,
                 modifier = Modifier.size(22.dp).clickable(onClick = onToggleDay),
             )
         }
     }
 }
 
+/**
+ * The pick control, in two settings.
+ *
+ * Over a photograph it has to carry its own contrast, because it can land on a
+ * white sky. On the day header it is sitting on a known surface and a hairline
+ * outline is enough — the heavier treatment there would look like a button.
+ */
 @Composable
-private fun SelectCircle(selected: Boolean, modifier: Modifier = Modifier) {
+private fun SelectCircle(
+    selected: Boolean,
+    onSurface: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val fill =
+        when {
+            selected -> MaterialTheme.colorScheme.primary
+            onSurface -> Color.Transparent
+            else -> Color(0x4D000000)
+        }
+    val edge =
+        when {
+            selected -> Color.Transparent
+            onSurface -> MaterialTheme.colorScheme.outline
+            else -> Color(0x99FFFFFF)
+        }
+
     Box(
-        modifier
-            .clip(CircleShape)
-            .background(if (selected) MaterialTheme.colorScheme.primary else Color(0x33000000))
-            .border(1.dp, Color(0x66FFFFFF), CircleShape),
+        modifier.clip(CircleShape).background(fill).border(1.5.dp, edge, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (selected) {
-            Text("✓", color = Color.White, style = MaterialTheme.typography.labelSmall)
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(14.dp),
+            )
         }
     }
 }
@@ -340,10 +429,14 @@ private fun MediaTile(
     onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
+    // The picked tile pulls back from its neighbours rather than being painted
+    // over. A colour wash across a photograph hides the thing being picked;
+    // shrinking it leaves the photo readable and still makes the choice obvious.
+    val inset by animateFloatAsState(if (selected) 0.86f else 1f, label = "tile-inset")
+
     Box(
         Modifier.aspectRatio(1f)
-            .clip(RoundedCornerShape(3.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .combinedClickable(onClick = onTap, onLongClick = onLongPress)
     ) {
         AsyncImage(
@@ -359,26 +452,37 @@ private fun MediaTile(
                     .build(),
             contentDescription = media.name,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier.fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = inset
+                        scaleY = inset
+                    }
+                    .clip(RoundedCornerShape(if (selected) 8.dp else 2.dp)),
         )
 
-        if (selected) {
-            Box(Modifier.fillMaxSize().background(Color(0x552196F3)))
-        }
-
         if (media.isVideo) {
-            Text(
-                "▶",
-                color = Color.White,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-            )
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(VDriveBrand.PhotoScrim),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = "Video",
+                    tint = VDriveBrand.OnPhoto,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
         }
 
         if (selectionMode) {
             SelectCircle(
                 selected = selected,
-                modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(20.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(20.dp),
             )
         }
 
@@ -395,15 +499,20 @@ private fun MediaTile(
  */
 @Composable
 private fun BoxScope.StatusBadge(tile: TileState) {
-    val corner = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+    val corner = Modifier.align(Alignment.BottomEnd).padding(5.dp)
 
     when (tile) {
         TileState.BackedUp ->
             Box(
-                corner.size(18.dp).clip(CircleShape).background(Color(0xCC1B5E20)),
+                corner.size(18.dp).clip(CircleShape).background(VDriveBrand.SignalOnPhoto),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("✓", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = "Backed up",
+                    tint = VDriveBrand.OnPhoto,
+                    modifier = Modifier.size(12.dp),
+                )
             }
 
         // Deliberately nothing. Most tiles are in this state, and a badge on
@@ -411,19 +520,30 @@ private fun BoxScope.StatusBadge(tile: TileState) {
         TileState.NotBackedUp -> Unit
 
         is TileState.Uploading ->
-            CircularProgressIndicator(
-                progress = { tile.progress.coerceIn(0f, 1f) },
-                strokeWidth = 2.dp,
-                color = Color.White,
-                modifier = corner.size(18.dp),
-            )
+            Box(
+                corner.size(18.dp).clip(CircleShape).background(VDriveBrand.PhotoScrim),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    progress = { tile.progress.coerceIn(0f, 1f) },
+                    strokeWidth = 2.dp,
+                    color = VDriveBrand.OnPhoto,
+                    trackColor = Color(0x40FFFFFF),
+                    modifier = Modifier.size(13.dp),
+                )
+            }
 
         is TileState.Failed ->
             Box(
-                corner.size(18.dp).clip(CircleShape).background(Color(0xCCB71C1C)),
+                corner.size(18.dp).clip(CircleShape).background(VDriveBrand.DangerOnPhoto),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("!", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                Icon(
+                    Icons.Filled.Warning,
+                    contentDescription = "Backup failed",
+                    tint = VDriveBrand.OnPhoto,
+                    modifier = Modifier.size(11.dp),
+                )
             }
     }
 }
@@ -431,25 +551,35 @@ private fun BoxScope.StatusBadge(tile: TileState) {
 @Composable
 private fun PermissionWall(asked: Boolean, onGrantPermission: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        Modifier.fillMaxSize()
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .padding(horizontal = 28.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
     ) {
-        Text("See your photos", style = MaterialTheme.typography.headlineSmall)
+        Text("Let v-drive see your photos", style = MaterialTheme.typography.headlineMedium)
         Text(
-            "v-drive needs access to your photos and videos to show them and back them up.",
-            style = MaterialTheme.typography.bodyMedium,
+            "v-drive reads your camera roll to show it here and to back it up. Nothing leaves " +
+                "the device until you ask it to.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (asked) {
             Text(
-                "Access was denied. You can grant it in Android settings.",
-                style = MaterialTheme.typography.bodySmall,
+                "Access is currently denied. You can turn it on in Android settings.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        Button(onClick = onGrantPermission) { Text("Allow access") }
+        Button(
+            onClick = onGrantPermission,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) {
+            Text("Allow access", style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
+
 /**
  * Groups items into Photos-style day sections.
  *
