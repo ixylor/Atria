@@ -43,11 +43,47 @@ describe("node table", () => {
 })
 
 describe("storage_channel table", () => {
+  const config = getTableConfig(storageChannel)
+
   it("exists so chunk sharding is a config change, not a migration", () => {
-    const config = getTableConfig(storageChannel)
     expect(config.name).toBe("storage_channel")
     const names = config.columns.map((c) => c.name).sort()
-    expect(names).toEqual(["chat_id", "created_at", "id", "is_active", "last_used_at", "title"].sort())
+    expect(names).toEqual(
+      [
+        "chat_id",
+        "created_at",
+        "id",
+        "is_active",
+        "is_selected",
+        "last_used_at",
+        "owner_id",
+        "title",
+      ].sort(),
+    )
+  })
+
+  /**
+   * Nullable so the pre-onboarding seed rows survive the migration — they are
+   * owned by nobody, which is what keeps them out of every user's channel list.
+   */
+  it("leaves owner_id nullable and cascades when the user is deleted", () => {
+    expect(config.columns.find((c) => c.name === "owner_id")?.notNull).toBe(false)
+    const ownerFk = config.foreignKeys.find((fk) =>
+      fk.reference().columns.some((c) => c.name === "owner_id"),
+    )
+    expect(ownerFk?.onDelete).toBe("cascade")
+  })
+
+  it("starts unselected, so a freshly claimed channel never silently takes over", () => {
+    expect(config.columns.find((c) => c.name === "is_selected")?.default).toBe(false)
+  })
+
+  it("allows at most one selected channel per owner", () => {
+    const unique = config.indexes.find((i) => i.config.name === "storage_channel_owner_selected")
+    expect(unique?.config.unique).toBe(true)
+    expect(unique?.config.columns.map((c) => (c as { name: string }).name)).toEqual(["owner_id"])
+    // Partial: an owner may keep any number of unselected channels.
+    expect(unique?.config.where).toBeDefined()
   })
 })
 

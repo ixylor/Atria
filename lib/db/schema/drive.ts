@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core"
+import { user } from "./auth"
 
 /**
  * Files and folders live in one table because every drive operation is a tree
@@ -55,20 +56,40 @@ export const node = pgTable(
 )
 
 /**
- * Destination chats for chunk bytes. Seeded with a single row; Telegram's
- * per-chat rate limit (~1 msg/sec, 20/min in groups) is the upload bottleneck,
- * so spreading chunks over more channels is the way to raise throughput — and
- * with this table that is inserts plus a round-robin pick, not a migration.
+ * Destination chats for chunk bytes, owned per user: a user's files must land
+ * in a channel that user controls, never in the operator's. Rows left from the
+ * single-channel era carry a null `ownerId` and belong to nobody, so every
+ * query here filters on an owner and those rows can never be listed or picked.
+ *
+ * A row can only ever arrive from a `my_chat_member` update or an explicit
+ * claim — the Bot API has no method to enumerate the chats a bot belongs to, so
+ * there is nothing to discover from.
  */
-export const storageChannel = pgTable("storage_channel", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  // Channel ids are large and negative; text sidesteps any precision question.
-  chatId: text("chat_id").notNull().unique(),
-  title: text("title"),
-  isActive: boolean("is_active").notNull().default(true),
-  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-})
+export const storageChannel = pgTable(
+  "storage_channel",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Channel ids are large and negative; text sidesteps any precision question.
+    chatId: text("chat_id").notNull().unique(),
+    // Null only for the ownerless legacy rows described above.
+    ownerId: text("owner_id").references(() => user.id, { onDelete: "cascade" }),
+    title: text("title"),
+    // Where this owner's uploads go. "Needs onboarding" is exactly "no row of
+    // mine has this set", so no second flag on the user is needed.
+    isSelected: boolean("is_selected").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // In the database rather than only in the select handler, so two concurrent
+    // selects cannot leave one user with two destinations.
+    uniqueIndex("storage_channel_owner_selected")
+      .on(t.ownerId)
+      .where(sql`${t.isSelected}`),
+    index("storage_channel_owner").on(t.ownerId),
+  ],
+)
 
 /**
  * One Telegram message per chunk. `chatId` + `messageId` is the *durable*
