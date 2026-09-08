@@ -1,8 +1,10 @@
 package `in`.binkgo.vdrive
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +17,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import android.widget.Toast
 import `in`.binkgo.vdrive.media.LocalMedia
 import `in`.binkgo.vdrive.media.MediaPermissions
@@ -51,6 +56,29 @@ class MainActivity : ComponentActivity() {
                             // show a permission wall over a working gallery.
                             gallery.onPermissionResult(grants.values.any { it })
                         }
+
+                    // The result is deliberately ignored. A refused
+                    // notification permission means the progress bar is
+                    // invisible, not that the backup should stop — the worker
+                    // already treats a failed setForeground as a non-event.
+                    val notificationLauncher =
+                        rememberLauncherForActivityResult(
+                            ActivityResultContracts.RequestPermission()
+                        ) {}
+
+                    // Asked when the user first queues something, never at
+                    // launch. A notification permission requested before there
+                    // is anything to notify about is a permission that gets
+                    // denied, and this one cannot be asked for twice.
+                    var notificationAsked by rememberSaveable { mutableStateOf(false) }
+                    val onBackupQueued = {
+                        if (!notificationAsked &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        ) {
+                            notificationAsked = true
+                            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
 
                     // Only ask once we are signed in: a permission dialog on top
                     // of the login screen asks for something the app cannot use
@@ -100,7 +128,10 @@ class MainActivity : ComponentActivity() {
                                 MediaViewer(
                                     media = viewing,
                                     tile = galleryState.stateOf(viewing),
-                                    onBackUp = { gallery.backUp(viewing) },
+                                    onBackUp = {
+                                        onBackupQueued()
+                                        gallery.backUp(viewing)
+                                    },
                                     onPlay = { playWithSystemPlayer(viewing) },
                                     onClose = gallery::closeViewer,
                                 )
@@ -115,11 +146,17 @@ class MainActivity : ComponentActivity() {
                                             permissionLauncher.launch(MediaPermissions.required())
                                         },
                                         onLoadMore = gallery::loadMore,
-                                        onBackUp = gallery::backUp,
+                                        onBackUp = { media ->
+                                            onBackupQueued()
+                                            gallery.backUp(media)
+                                        },
                                         onToggleSelection = gallery::toggleSelection,
                                         onToggleDay = gallery::toggleDay,
                                         onClearSelection = gallery::clearSelection,
-                                        onBackUpSelected = gallery::backUpSelected,
+                                        onBackUpSelected = {
+                                            onBackupQueued()
+                                            gallery.backUpSelected()
+                                        },
                                         onOpen = gallery::open,
                                         padding = padding,
                                     )
@@ -130,7 +167,10 @@ class MainActivity : ComponentActivity() {
                                             summary = drive.summary,
                                             gallery = galleryState,
                                             serverUrl = AppGraph.api(application).baseUrl,
-                                            onRetryFailed = gallery::retryFailed,
+                                            onRetryFailed = {
+                                                onBackupQueued()
+                                                gallery.retryFailed()
+                                            },
                                             onServerUrlChange = { url ->
                                                 AppGraph.setServerUrl(this@MainActivity, url)
                                                 viewModel.restore()
