@@ -63,10 +63,46 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _openLink = MutableStateFlow<String?>(null)
     val openLink: StateFlow<String?> = _openLink.asStateFlow()
 
+    /**
+     * True while the storage figures are being re-read by a pull.
+     *
+     * Its own flow rather than a field on [AppUiState], because that type is a
+     * sealed set of *destinations* — signed out, onboarding, drive — and adding
+     * a transient spinner flag to it would mean every branch carrying a value
+     * only one of them can use.
+     */
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
     private var pollJob: Job? = null
 
     init {
         restore()
+    }
+
+    /**
+     * Re-reads what the server is holding, without tearing the screen down.
+     *
+     * Deliberately not [restore]: that drops to [AppUiState.Loading] first,
+     * which is right when deciding where to send someone and wrong for a pull
+     * on a page they are already reading — the whole app would blink.
+     *
+     * A failed read leaves the old figures in place. They were true a moment
+     * ago, and replacing a real number with an error because the network
+     * flickered is a worse answer than a slightly stale one.
+     */
+    fun refreshSummary() {
+        if (_state.value !is AppUiState.Drive || _refreshing.value) return
+
+        _refreshing.value = true
+        viewModelScope.launch {
+            val summary = manifest.summary()
+            val current = _state.value
+            if (summary != null && current is AppUiState.Drive) {
+                _state.value = current.copy(summary = summary)
+            }
+            _refreshing.value = false
+        }
     }
 
     /** Decides the start destination. Also the Retry action. */

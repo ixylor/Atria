@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,11 +60,14 @@ import `in`.binkgo.atria.ui.theme.AtriaBrand
  * The header lives in [DriveTab] rather than here, because the tab's two halves
  * share it and a grid should not own the control that switches away from it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteGalleryScreen(
     state: RemoteGalleryState,
     onLoadMore: () -> Unit,
     onOpen: (RemoteMedia) -> Unit,
+    /** Re-reads the grid from the top. Wired to the pull gesture. */
+    onRefresh: () -> Unit,
     padding: PaddingValues,
 ) {
     val grid = rememberLazyGridState()
@@ -112,6 +117,11 @@ fun RemoteGalleryScreen(
         return
     }
 
+    PullToRefreshBox(
+        isRefreshing = state.refreshing,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Adaptive(minSize = 108.dp),
@@ -163,6 +173,7 @@ fun RemoteGalleryScreen(
                 }
             }
         }
+    }
     }
 }
 

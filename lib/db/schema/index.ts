@@ -2,5 +2,6 @@
 export * from "./auth"
 export * from "./contacts"
 export * from "./drive"
+export * from "./events"
 export * from "./ledger"
 export * from "./share"

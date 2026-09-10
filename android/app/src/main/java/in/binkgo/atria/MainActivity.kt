@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
@@ -39,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import `in`.binkgo.atria.contacts.ContactSyncScheduler
@@ -51,6 +49,10 @@ import `in`.binkgo.atria.ui.contacts.ContactDetailScreen
 import `in`.binkgo.atria.ui.contacts.ContactEditScreen
 import `in`.binkgo.atria.ui.contacts.ContactsScreen
 import `in`.binkgo.atria.ui.contacts.ContactsViewModel
+import `in`.binkgo.atria.ui.contacts.PhotoCropScreen
+import `in`.binkgo.atria.ui.calendar.CalendarScreen
+import `in`.binkgo.atria.ui.calendar.CalendarViewModel
+import `in`.binkgo.atria.ui.calendar.EventEditScreen
 import `in`.binkgo.atria.ui.today.TodayScreen
 import `in`.binkgo.atria.ui.today.TodayViewModel
 import `in`.binkgo.atria.ui.gallery.MediaViewer
@@ -77,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private val remoteGallery: RemoteGalleryViewModel by viewModels()
     private val contacts: ContactsViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
+    private val calendar: CalendarViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,6 +91,7 @@ class MainActivity : ComponentActivity() {
                 val link by viewModel.openLink.collectAsState()
                 val galleryState by gallery.state.collectAsState()
                 val remoteState by remoteGallery.state.collectAsState()
+                val appRefreshing by viewModel.refreshing.collectAsState()
 
                 // The viewer paints the whole window black, status bar
                 // included, so its icons have to be light there whatever the
@@ -133,6 +137,11 @@ class MainActivity : ComponentActivity() {
                     // rather than occupying the bar all day.
                     var showBackupPicker by rememberSaveable { mutableStateOf(false) }
 
+                    // The month view, opened from Today. Not a tab: the bar is
+                    // deliberately four wide, and a calendar is something you
+                    // go and look at rather than somewhere you live.
+                    var showCalendar by rememberSaveable { mutableStateOf(false) }
+
 
                     var contactsGranted by
                         remember { mutableStateOf(DeviceContacts.granted(this@MainActivity)) }
@@ -157,7 +166,10 @@ class MainActivity : ComponentActivity() {
                         rememberLauncherForActivityResult(
                             ActivityResultContracts.PickVisualMedia()
                         ) { uri ->
-                            uri?.let(contacts::setPhoto)
+                            // Into the crop screen, not straight to the upload:
+                            // the picked frame is almost never the square the
+                            // profile header and the list avatar both want.
+                            uri?.let(contacts::beginPhoto)
                         }
 
                     // Picking one contact needs no permission of its own: the
@@ -304,6 +316,7 @@ class MainActivity : ComponentActivity() {
                                                 tab = Tab.Contacts
                                             },
                                             onRefresh = today::refresh,
+                                            onOpenCalendar = { showCalendar = true },
                                             padding = padding,
                                         )
                                     },
@@ -319,6 +332,7 @@ class MainActivity : ComponentActivity() {
                                             onQueryChange = contacts::search,
                                             onOpen = contacts::open,
                                             onLoadMore = contacts::loadMore,
+                                            onRefresh = contacts::refresh,
                                             onCreate = contacts::startCreate,
                                             onImport = { contactPickerLauncher.launch(null) },
                                             padding = padding,
@@ -334,45 +348,26 @@ class MainActivity : ComponentActivity() {
                                             if (!remoteState.loadedOnce) remoteGallery.refresh()
                                         }
 
-                                        Box(Modifier.fillMaxSize()) {
-                                            DriveTab(
-                                                gallery = remoteState,
-                                                onLoadMore = remoteGallery::loadMore,
-                                                onOpenPhoto = remoteGallery::open,
-                                                padding = padding,
-                                            )
-
-                                            // The way to put something new in
-                                            // Atria. The phone's photo grid is
-                                            // no longer a place you browse, so
-                                            // it opens from here — at the
-                                            // moment you actually want to send
-                                            // something — rather than sitting
-                                            // in the tab bar all day.
-                                            if (remoteState.selected == null) {
-                                                ExtendedFloatingActionButton(
-                                                    onClick = { showBackupPicker = true },
-                                                    icon = {
-                                                        Icon(
-                                                            painterResource(
-                                                                R.drawable.ic_backup
-                                                            ),
-                                                            contentDescription = null,
-                                                        )
-                                                    },
-                                                    text = { Text("Back up photos") },
-                                                    modifier =
-                                                        Modifier.align(Alignment.BottomEnd)
-                                                            .padding(
-                                                                end = 16.dp,
-                                                                bottom =
-                                                                    padding
-                                                                        .calculateBottomPadding() +
-                                                                        16.dp,
-                                                            ),
-                                                )
-                                            }
-                                        }
+                                        DriveTab(
+                                            gallery = remoteState,
+                                            onLoadMore = remoteGallery::loadMore,
+                                            onOpenPhoto = remoteGallery::open,
+                                            onRefresh = remoteGallery::refresh,
+                                            // In the header beside the title
+                                            // rather than floating over the
+                                            // grid: a permanent button in the
+                                            // bottom-right corner sat on top of
+                                            // the photographs it was there to
+                                            // add to, and covered a tile on
+                                            // every screenful.
+                                            onBackUpPhotos =
+                                                if (remoteState.selected == null) {
+                                                    { showBackupPicker = true }
+                                                } else {
+                                                    null
+                                                },
+                                            padding = padding,
+                                        )
                                     },
                                     settings = { padding ->
                                         ProfileScreen(
@@ -415,6 +410,8 @@ class MainActivity : ComponentActivity() {
                                                     force = true,
                                                 )
                                             },
+                                            refreshing = appRefreshing,
+                                            onRefresh = viewModel::refreshSummary,
                                             padding = padding,
                                         )
                                     },
@@ -423,11 +420,11 @@ class MainActivity : ComponentActivity() {
                                 // Drawn over the shell rather than in place of
                                 // it, so closing the viewer returns to the same
                                 // tab at the same scroll position.
-                                remoteState.viewing?.let { item ->
+                                if (remoteState.viewing != null) {
                                     RemoteViewer(
-                                        item = item,
-                                        previewUrl = remoteState.previewUrl(item),
-                                        original = remoteState.original,
+                                        state = remoteState,
+                                        onPage = remoteGallery::showing,
+                                        onLoadMore = remoteGallery::loadMore,
                                         onClose = remoteGallery::closeViewer,
                                     )
                                 }
@@ -502,12 +499,112 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
-                                // The editor wins over the detail sheet: it is
-                                // opened from it, and showing both would leave
-                                // the user editing behind a read-only copy of
-                                // what they are editing.
+                                // The calendar, over the shell like every other
+                                // full-screen thing here, so closing it returns
+                                // to Today at the same scroll position.
+                                if (showCalendar) {
+                                    val calendarState by calendar.state.collectAsState()
+
+                                    // Retried on every open when the last read
+                                    // failed, not only on the first. A month
+                                    // that failed once stayed empty for the
+                                    // life of the process otherwise, because
+                                    // the view model outlives this screen.
+                                    LaunchedEffect(Unit) {
+                                        if (!calendarState.loadedOnce ||
+                                            calendarState.error != null
+                                        ) {
+                                            calendar.refresh()
+                                        }
+                                    }
+
+                                    LaunchedEffect(calendarState.message) {
+                                        calendarState.message?.let { text ->
+                                            Toast.makeText(
+                                                    this@MainActivity,
+                                                    text,
+                                                    Toast.LENGTH_SHORT,
+                                                )
+                                                .show()
+                                            calendar.messageShown()
+                                        }
+                                    }
+
+                                    val editing = calendarState.editing
+
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        // The editor sits over the grid for the
+                                        // same reason the contact editor sits
+                                        // over the detail sheet: it was opened
+                                        // from it, and showing both would leave
+                                        // someone editing behind a read-only
+                                        // copy of what they are editing.
+                                        if (editing != null) {
+                                            EventEditScreen(
+                                                draft = editing,
+                                                saving = calendarState.saving,
+                                                onChange = calendar::updateDraft,
+                                                onSave = calendar::save,
+                                                onCancel = calendar::cancelEdit,
+                                                onDelete =
+                                                    calendarState.events
+                                                        .firstOrNull { it.id == editing.id }
+                                                        ?.let { event ->
+                                                            { calendar.delete(event) }
+                                                        },
+                                            )
+                                        } else {
+                                            CalendarScreen(
+                                                state = calendarState,
+                                                onBack = {
+                                                    showCalendar = false
+                                                    // Today draws underneath
+                                                    // rather than being
+                                                    // replaced, so its own
+                                                    // first-show effect never
+                                                    // fires again — without
+                                                    // this, an event added in
+                                                    // here would be missing
+                                                    // from the tab it came
+                                                    // from.
+                                                    today.refresh()
+                                                },
+                                                onPreviousMonth = calendar::previousMonth,
+                                                onNextMonth = calendar::nextMonth,
+                                                onSelect = calendar::select,
+                                                onToday = calendar::goToToday,
+                                                onRetry = calendar::refresh,
+                                                onAdd = calendar::startCreate,
+                                                onEditEvent = calendar::startEdit,
+                                                onOpenContact = { id ->
+                                                    // A birthday belongs to the
+                                                    // person, so tapping one
+                                                    // goes there rather than
+                                                    // offering to edit a date
+                                                    // this screen does not own.
+                                                    showCalendar = false
+                                                    contacts.open(id)
+                                                    tab = Tab.Contacts
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Cropping wins over everything below it. It is
+                                // the last step of a picker that was opened
+                                // from the detail sheet, and the sheet has
+                                // nothing to say while a picture is being
+                                // framed for it.
+                                val pendingPhoto = contactsState.pendingPhoto
                                 val draft = contactsState.editing
-                                if (draft != null) {
+                                if (pendingPhoto != null) {
+                                    PhotoCropScreen(
+                                        uri = pendingPhoto,
+                                        onCancel = contacts::cancelPhoto,
+                                        onConfirm = contacts::setPhoto,
+                                    )
+                                } else if (draft != null) {
                                     BackHandler(onBack = contacts::cancelEdit)
                                     Surface(color = MaterialTheme.colorScheme.background) {
                                         ContactEditScreen(

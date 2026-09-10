@@ -4,6 +4,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -67,6 +68,23 @@ private object SkipTunnelInterstitial : Interceptor {
 class ApiClient(
     baseUrl: String,
     private val cookieJar: PersistentCookieJar,
+    /**
+     * An on-disk HTTP cache, or null in tests and anywhere without a writable
+     * directory of its own.
+     *
+     * Nullable rather than always-on because a [Cache] needs a `File`, and
+     * threading a `Context` through here only to name a directory would drag
+     * Android into the one class that is otherwise plain OkHttp, and would
+     * make every unit test build a temporary directory it does not want.
+     * [`in`.binkgo.atria.AppGraph] supplies the real one.
+     *
+     * Worth having at all because the server already says these bytes are
+     * reusable: contact photos, previews and file chunks all answer
+     * `cache-control: private, max-age=3600`. Without a cache the app was
+     * re-fetching the same avatar every time a list scrolled past it, and
+     * re-downloading a photo's original every time its viewer reopened.
+     */
+    private val cache: Cache? = null,
 ) {
     /**
      * Mutable so the server can be repointed without a reinstall.
@@ -91,7 +109,27 @@ class ApiClient(
      * it. Otherwise a bad address would leave someone stuck in an account on
      * their own device.
      */
-    fun clearCookies() = cookieJar.clear()
+    fun clearCookies() {
+        cookieJar.clear()
+        // The cache holds someone's photographs. Leaving them on disk after a
+        // sign-out would mean the next person to open the app could be shown
+        // pictures from an account they are no longer in — the response is
+        // private, so evicting it is part of signing out, not housekeeping.
+        evictCache()
+    }
+
+    /**
+     * Empties the HTTP cache, swallowing the IO failure it can throw.
+     *
+     * A cache that cannot be cleared is not a reason to fail a sign-out or a
+     * repoint: the caller is trying to leave, and refusing to let them is a
+     * worse outcome than a few stale files on disk.
+     */
+    private fun evictCache() {
+        try {
+            cache?.evictAll()
+        } catch (_: IOException) {}
+    }
 
     /**
      * Not private, because Coil needs it.
@@ -104,6 +142,10 @@ class ApiClient(
     val http: OkHttpClient =
         OkHttpClient.Builder()
             .cookieJar(cookieJar)
+            // Shared with [upload] and with Coil, both of which derive their
+            // client from this one — so a photo Coil has already fetched for a
+            // list tile is not fetched again for the profile header.
+            .cache(cache)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(SkipTunnelInterstitial)
@@ -131,6 +173,10 @@ class ApiClient(
     fun repoint(url: String) {
         baseUrl = url.trimEnd('/')
         cookieJar.clear()
+        // Cache entries are keyed by URL, so entries for the old host could
+        // not be served for the new one anyway. They are dropped because they
+        // are another server's private data, not to avoid a collision.
+        evictCache()
     }
 
     suspend fun get(path: String): ApiResult<String> =

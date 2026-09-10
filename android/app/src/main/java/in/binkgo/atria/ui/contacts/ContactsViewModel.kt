@@ -44,6 +44,15 @@ import kotlinx.coroutines.withContext
  */
 data class ContactsUiState(
     val loading: Boolean = false,
+    /**
+     * True only for a whole-list reload, never for paging.
+     *
+     * Separate from [loading] because the pull-to-refresh indicator lives at
+     * the top of the list: driving it from [loading] would spin it every time
+     * the user scrolled to the bottom and fetched another page, which is a
+     * spinner at the opposite end of the screen from the thing it describes.
+     */
+    val refreshing: Boolean = false,
     val query: String = "",
     val contacts: List<ContactSummary> = emptyList(),
     val nextCursor: String? = null,
@@ -66,6 +75,15 @@ data class ContactsUiState(
     /** An udhar entry is being written. Holds the form open and the button busy. */
     val ledgerSaving: Boolean = false,
     val photoSaving: Boolean = false,
+    /**
+     * A picture that has been chosen but not yet framed.
+     *
+     * Non-null exactly while the crop screen is up. Kept here rather than in
+     * the Activity so that the half-finished choice survives a rotation — a
+     * picker, a crop and an upload is a long enough errand that losing it to a
+     * turned phone would be its own small betrayal.
+     */
+    val pendingPhoto: Uri? = null,
     /**
      * Bumped whenever this contact's picture changes.
      *
@@ -103,6 +121,28 @@ internal fun localIsoDate(): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
 /**
+ * How many contacts' details are worth remembering at once.
+ *
+ * Enough to cover the handful someone moves between while comparing two
+ * numbers or settling up, and small enough that the cache cannot quietly
+ * become a copy of the whole address book held in the view model.
+ */
+private const val DETAIL_CACHE_ENTRIES = 32
+
+/**
+ * A least-recently-used map bounded to [DETAIL_CACHE_ENTRIES].
+ *
+ * `accessOrder = true` is the part that matters: it makes a *read* count as
+ * use, so the contact someone keeps reopening is the last one evicted rather
+ * than the first, which is the opposite of what insertion order would do.
+ */
+private fun <T> lruCache(): MutableMap<String, T> =
+    object : LinkedHashMap<String, T>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, T>): Boolean =
+            size > DETAIL_CACHE_ENTRIES
+    }
+
+/**
  * The contacts list, one open contact, and that contact's udhar.
  *
  * Every repository call in here answers null when it fails, and every one of
@@ -124,20 +164,63 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
      */
     private var searchJob: Job? = null
 
+    /**
+     * The last answer for each contact opened this session.
+     *
+     * Opening a contact used to mean a blank sheet and a spinner every single
+     * time, including when the very same contact had been closed a second
+     * earlier — the detail was fetched fresh on every open and never kept.
+     * These two maps let the sheet paint immediately from what was true last
+     * time while the refetch confirms it, which is the difference between a
+     * screen that feels instant and one that feels like a web page.
+     *
+     * Held in the view model rather than on disk on purpose. A stale contact
+     * that survives a restart is a wrong phone number someone might dial; one
+     * that survives a single session is a screen that was already on screen.
+     *
+     * An access-ordered [LinkedHashMap] capped at [DETAIL_CACHE_ENTRIES],
+     * because an address book has no natural size and this must not become a
+     * leak that grows with every row the user is curious about.
+     */
+    private val detailCache = lruCache<ContactDetail>()
+
+    private val ledgerCache = lruCache<LedgerView>()
+
+    /** Records a fresh answer, so the next open of this contact is instant. */
+    private fun remember(id: String, detail: ContactDetail) {
+        detailCache[id] = detail
+    }
+
+    /**
+     * Drops everything remembered about one contact.
+     *
+     * Called after any write rather than trying to patch the cached copy to
+     * match: the server does its own normalising on save, so a locally-edited
+     * copy is a guess at what was stored, and a guess is exactly what a cache
+     * must never serve.
+     */
+    private fun forget(id: String) {
+        detailCache.remove(id)
+        ledgerCache.remove(id)
+    }
+
     fun refresh() {
         val query = _state.value.query
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true, refreshing = true, error = null) }
 
         viewModelScope.launch {
             val page = contacts.list(query = query.takeIf { q -> q.isNotBlank() })
             _state.update {
                 // The query may have moved on while this was in flight; a stale
-                // page would overwrite the results of a newer search.
-                if (it.query != query) return@update it
+                // page would overwrite the results of a newer search. The
+                // indicator is still released, or it would spin until whatever
+                // search replaced this one happened to finish.
+                if (it.query != query) return@update it.copy(refreshing = false)
 
                 if (page == null) {
                     it.copy(
                         loading = false,
+                        refreshing = false,
                         loadedOnce = true,
                         error = "Couldn't reach Atria",
                     )
@@ -146,6 +229,7 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                         contacts = page.contacts,
                         nextCursor = page.nextCursor,
                         loading = false,
+                        refreshing = false,
                         loadedOnce = true,
                         error = null,
                     )
@@ -222,31 +306,64 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
      * raced them into the same slot.
      */
     fun open(id: String) {
-        if (_state.value.openingId == id) return
+        val cached = detailCache[id]
 
-        _state.update { it.copy(openLoading = true, openingId = id, ledger = null) }
+        if (cached != null) {
+            // Straight onto the screen, then confirmed below. Showing a spinner
+            // over an answer already in hand would be pretending not to know
+            // something, and the refetch almost always agrees with it.
+            _state.update {
+                it.copy(
+                    open = cached,
+                    ledger = ledgerCache[id],
+                    openLoading = false,
+                    openingId = null,
+                )
+            }
+        } else {
+            if (_state.value.openingId == id) return
+            _state.update { it.copy(openLoading = true, openingId = id, ledger = null) }
+        }
 
         viewModelScope.launch {
             val detail = contacts.detail(id)
-            if (detail == null) {
+
+            if (detail != null) {
+                remember(id, detail)
+                _state.update {
+                    // The user may have closed the sheet or opened someone else
+                    // while this was in flight; applying it then would swap one
+                    // person's details in under another's name.
+                    if (it.open?.id != id && it.openingId != id) it
+                    else it.copy(open = detail, openLoading = false, openingId = null)
+                }
+            } else if (cached == null) {
                 _state.update {
                     it.copy(openLoading = false, openingId = null, message = "Couldn't reach Atria")
                 }
                 return@launch
             }
+            // Falling through with a null answer but a cached copy is
+            // deliberate: the sheet is already showing something true as of a
+            // moment ago, and replacing it with an error would be a downgrade.
 
-            _state.update { it.copy(open = detail, openLoading = false, openingId = null) }
             loadLedger(id)
         }
     }
 
     private suspend fun loadLedger(contactId: String) {
         val view = ledger.forContact(contactId)
+        if (view != null) ledgerCache[contactId] = view
+
         _state.update {
             // Only apply it if this is still the contact on screen.
             if (it.open?.id != contactId) it
-            else if (view == null) it.copy(message = "Couldn't load the udhar")
-            else it.copy(ledger = view)
+            else if (view != null) it.copy(ledger = view)
+            // Silent when a cached copy is already showing: "couldn't load the
+            // udhar" over a balance the user can see reads as though the
+            // number on screen is wrong, when it is merely a minute old.
+            else if (it.ledger != null) it
+            else it.copy(message = "Couldn't load the udhar")
         }
     }
 
@@ -282,6 +399,11 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
 
+            // The server normalises on save, so `saved` is what is actually
+            // stored rather than what was typed — which is exactly what the
+            // cache is allowed to hold.
+            remember(saved.id, saved)
+
             _state.update {
                 it.copy(
                     saving = false,
@@ -302,6 +424,7 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             val ok = contacts.delete(id)
+            if (ok) forget(id)
             _state.update {
                 if (ok) {
                     it.copy(saving = false, open = null, ledger = null, message = "Contact deleted")
@@ -327,6 +450,11 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                 _state.update { it.copy(ledgerSaving = false, message = "Couldn't save that entry") }
                 return@launch
             }
+
+            // Dropped before the refetch, not after: if the refetch fails, the
+            // remembered balance is the one from before this entry, and serving
+            // it on the next open would show money that has already moved.
+            ledgerCache.remove(id)
 
             appendOptimistically(id, direction, amountMinor, occurredOn, cleanNote)
             loadLedger(id)
@@ -413,6 +541,7 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                 _state.update { it.copy(message = "Couldn't delete that entry") }
                 return@launch
             }
+            ledgerCache.remove(contactId)
             loadLedger(contactId)
         }
     }
@@ -431,14 +560,26 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
      * a picker itself, for the same reason nothing in this app starts an Intent
      * from outside an Activity.
      */
-    fun setPhoto(uri: Uri) {
+    /**
+     * Holds a just-picked image while the user decides which square of it to
+     * keep. Nothing is uploaded until [setPhoto].
+     */
+    fun beginPhoto(uri: Uri) = _state.update { it.copy(pendingPhoto = uri) }
+
+    fun cancelPhoto() = _state.update { it.copy(pendingPhoto = null) }
+
+    fun setPhoto(crop: CropRect) {
+        val uri = _state.value.pendingPhoto ?: return
         val id = _state.value.open?.id ?: return
         if (_state.value.photoSaving) return
 
-        _state.update { it.copy(photoSaving = true) }
+        // Dismissed on submit rather than on success. The crop screen's job is
+        // finished either way, and leaving it up over a failed upload would put
+        // the error message behind a full-screen picture of the cause.
+        _state.update { it.copy(photoSaving = true, pendingPhoto = null) }
 
         viewModelScope.launch {
-            val prepared = withContext(Dispatchers.IO) { encodeVariants(uri) }
+            val prepared = withContext(Dispatchers.IO) { encodeVariants(uri, crop) }
             if (prepared == null) {
                 _state.update {
                     it.copy(
@@ -508,6 +649,12 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
      */
     private suspend fun finishPhotoChange(id: String, message: String) {
         val detail = contacts.detail(id)
+        // Whether or not the refetch answered, the remembered copy is now
+        // describing a picture that no longer exists. Replace it if there is
+        // something better, drop it if there is not — anything else would let
+        // the next open serve a `hasPhoto` that was true before the delete.
+        if (detail != null) remember(id, detail) else forget(id)
+
         _state.update {
             if (it.open?.id != id) {
                 it.copy(photoSaving = false)
@@ -540,6 +687,13 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
             _state.update { it.copy(syncPermissionNeeded = true) }
             return
         }
+
+        // A sync rewrites contacts in the background, out of this view model's
+        // sight, so everything remembered here is now a guess. Cleared rather
+        // than refetched: the worker decides when it is finished, and the next
+        // open will read whatever it left behind.
+        detailCache.clear()
+        ledgerCache.clear()
 
         ContactSyncScheduler.syncNow(context, force = true)
         _state.update { it.copy(message = "Syncing this phone's contacts…") }
@@ -612,8 +766,28 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
      * Everything below runs on [Dispatchers.IO] — see [setPhoto], which is the
      * only caller.
      */
-    private fun encodeVariants(uri: Uri): Pair<EncodedImage, EncodedImage>? {
-        val full = decodeScaled(uri, ORIGINAL_EDGE_PX) ?: return null
+    private fun encodeVariants(uri: Uri, crop: CropRect?): Pair<EncodedImage, EncodedImage>? {
+        // Decoded larger than the target when only part of the picture is being
+        // kept, because the 1600px budget applies to the *crop*, not to the
+        // photograph it came from: decoding to 1600 first and then taking a
+        // quarter of it would upload a 400px original. Capped all the same —
+        // the point of the bounds pass is to not decode a 12 MP frame at full
+        // size, and an aggressive crop must not undo that.
+        val decodeEdge =
+            if (crop == null) {
+                ORIGINAL_EDGE_PX
+            } else {
+                (ORIGINAL_EDGE_PX / crop.longestFraction.coerceAtLeast(MIN_CROP_FRACTION))
+                    .toInt()
+                    .coerceIn(ORIGINAL_EDGE_PX, MAX_DECODE_EDGE_PX)
+            }
+
+        val decoded = decodeScaled(uri, decodeEdge) ?: return null
+        val cropped = if (crop == null) decoded else applyCrop(decoded, crop)
+        if (cropped !== decoded) decoded.recycle()
+
+        val full = scaleToEdge(cropped, ORIGINAL_EDGE_PX)
+        if (full !== cropped) cropped.recycle()
 
         val original = encodeUnder(full, quality = 90, maxBytes = ORIGINAL_MAX_BYTES)
         if (original == null) {
@@ -667,6 +841,30 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         return scaled
     }
 
+    /**
+     * Cuts out the square the user framed.
+     *
+     * Every edge is clamped against the bitmap it is actually being applied to
+     * rather than trusted from the crop screen, because the two are different
+     * sizes by design — the rect was chosen against whatever Coil displayed and
+     * is applied against whatever the decoder chose to give us. A rounding
+     * error of one pixel in that translation is an `IllegalArgumentException`
+     * out of `createBitmap`, which would surface as "couldn't use that picture"
+     * for a picture that is perfectly fine.
+     */
+    private fun applyCrop(source: Bitmap, crop: CropRect): Bitmap {
+        val x = (crop.left * source.width).toInt().coerceIn(0, source.width - 1)
+        val y = (crop.top * source.height).toInt().coerceIn(0, source.height - 1)
+        val width = (crop.width * source.width).toInt().coerceIn(1, source.width - x)
+        val height = (crop.height * source.height).toInt().coerceIn(1, source.height - y)
+
+        // Nothing to do when the frame already holds the whole picture; the
+        // copy would be a few megabytes spent to produce the same image.
+        if (x == 0 && y == 0 && width == source.width && height == source.height) return source
+
+        return runCatching { Bitmap.createBitmap(source, x, y, width, height) }.getOrDefault(source)
+    }
+
     /** Returns the bitmap untouched when it is already small enough — no copy, no cost. */
     private fun scaleToEdge(source: Bitmap, maxEdge: Int): Bitmap {
         val longEdge = maxOf(source.width, source.height)
@@ -704,6 +902,24 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
     private companion object {
         const val ORIGINAL_EDGE_PX = 1600
         const val PREVIEW_EDGE_PX = 256
+
+        /**
+         * The smallest fraction of a picture a crop is allowed to ask us to
+         * decode for. Without a floor, a crop of one twentieth of a frame would
+         * ask for a 32000px decode and be killed for it; with one, a very tight
+         * crop is merely a slightly soft one.
+         */
+        const val MIN_CROP_FRACTION = 0.25f
+
+        /**
+         * The largest edge worth decoding, whatever the crop asks for.
+         *
+         * 3200px is four times the pixels of the 1600px original — enough that a
+         * quarter-frame crop still lands on its full budget — and roughly 40 MB
+         * as a bitmap, which is the most that can be asked of a mid-range phone
+         * without inviting the killer that [decodeScaled] exists to avoid.
+         */
+        const val MAX_DECODE_EDGE_PX = 3200
 
         /** The server's own limits, minus a little headroom for the multipart framing. */
         const val ORIGINAL_MAX_BYTES = 4 * 1024 * 1024 - 32 * 1024

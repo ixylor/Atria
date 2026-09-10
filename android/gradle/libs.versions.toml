@@ -20,6 +20,8 @@ turbine = "1.1.0"
 coil = "2.7.0"
 work = "2.10.2"
 codeScanner = "16.1.0"
+media3 = "1.11.0"
+robolectric = "4.16.1"
 
 [libraries]
 # Loads content:// thumbnails straight into Compose. Doing this by hand means
@@ -58,6 +60,25 @@ androidx-work-runtime = { group = "androidx.work", name = "work-runtime", versio
 # needs no CAMERA permission at all: the scan happens in a Play Services UI,
 # and the app only ever receives the decoded string.
 play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
+# Media3 rather than MediaPlayer over a SurfaceView, because the whole point
+# here is streaming: ExoPlayer already owns container sniffing, buffer policy
+# and seek scheduling, and — unlike MediaPlayer — it takes its bytes from a
+# DataSource we control, which is the only way to play a file whose storage
+# has no byte-range addressing at all.
+# `datasource` is declared even though `exoplayer` drags it in transitively:
+# ChunkDataSource imports it directly, and an import deserves a declaration.
+androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
+androidx-media3-datasource = { group = "androidx.media3", name = "media3-datasource", version.ref = "media3" }
+# The View-based `media3-ui`, not `media3-ui-compose`: the Compose flavour
+# drags in Compose 1.9, which is well ahead of the BOM pinned here and drops
+# the `material-icons` artifacts every screen in this app imports. PlayerView
+# inside an AndroidView costs one wrapper and no version fight.
+androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
+# Media3 addresses bytes by android.net.Uri, and Uri is one of the android.jar
+# stubs that throws "not mocked" under a plain JVM unit test. A DataSource is
+# therefore untestable without an Android runtime, and Robolectric is that
+# runtime without an emulator in the loop.
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -4,17 +4,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import `in`.binkgo.atria.R
 import `in`.binkgo.atria.drive.RemoteMedia
 
 /**
@@ -34,21 +41,50 @@ fun DriveTab(
     gallery: RemoteGalleryState,
     onLoadMore: () -> Unit,
     onOpenPhoto: (RemoteMedia) -> Unit,
+    /** Re-reads what is on the server. Passed through to the grid's pull gesture. */
+    onRefresh: () -> Unit,
+    /**
+     * Opens the phone's own photo grid as a picker, or null while the grid is
+     * selecting — a second, unrelated action in the corner during a selection
+     * is how someone loses the twelve photos they had just ticked.
+     */
+    onBackUpPhotos: (() -> Unit)?,
     padding: PaddingValues,
 ) {
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.windowInsetsPadding(WindowInsets.systemBars)) {
-            Column(
+            Row(
                 Modifier.fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Your Atria", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "Everything that made it off this phone.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Your Atria", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "Everything that made it off this phone.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (onBackUpPhotos != null) {
+                    // A filled circle rather than a bare icon: this is the one
+                    // thing on the tab that adds something, and at this size an
+                    // untinted glyph beside a headline reads as decoration.
+                    FilledTonalIconButton(
+                        onClick = onBackUpPhotos,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_backup),
+                            contentDescription = "Back up photos",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
             }
         }
 
@@ -56,6 +92,7 @@ fun DriveTab(
             state = gallery,
             onLoadMore = onLoadMore,
             onOpen = onOpenPhoto,
+            onRefresh = onRefresh,
             padding = padding,
         )
     }

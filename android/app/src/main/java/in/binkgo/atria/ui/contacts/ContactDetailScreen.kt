@@ -6,24 +6,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,20 +48,33 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import `in`.binkgo.atria.contacts.ContactDetail
 import `in`.binkgo.atria.contacts.ContactFieldDto
 import `in`.binkgo.atria.contacts.PartialDate
 import `in`.binkgo.atria.ledger.LedgerEntry
 import `in`.binkgo.atria.ledger.Money
+import `in`.binkgo.atria.ui.theme.AtriaBrand
 
 /**
  * One person, full screen.
@@ -100,124 +118,53 @@ fun ContactDetailScreen(
         return
     }
 
-    Column(
-        Modifier.fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .windowInsetsPadding(WindowInsets.systemBars)
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 40.dp),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.Close, contentDescription = "Close")
-            }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onEdit) { Text("Edit") }
-            TextButton(
-                onClick = { confirmingDelete = true },
-                colors =
-                    ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-            ) {
-                Text("Delete")
-            }
-        }
+    val scroll = rememberScrollState()
 
+    // Measured rather than assumed, because the header is a square of the
+    // screen's width when there is a photograph and a fixed band when there is
+    // not — two different heights, and the bar has to know which one it is
+    // fading in over.
+    var headerHeight by remember { mutableIntStateOf(0) }
+    val barHeight = with(LocalDensity.current) { TOP_BAR_HEIGHT.toPx() }
+
+    /**
+     * 0 while the photograph still fills the top of the screen, 1 once it has
+     * scrolled away entirely. Everything the bar does — its ground, its icon
+     * colour, whether it shows the name — is a function of this one number, so
+     * they can never disagree with each other mid-scroll.
+     */
+    val collapsed by remember {
+        derivedStateOf {
+            val travel = headerHeight - barHeight
+            if (travel <= 0f) 0f else (scroll.value / travel).coerceIn(0f, 1f)
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize()
+                .verticalScroll(scroll)
+                // Only the bottom inset. The header is meant to run up under
+                // the status bar — that is the whole difference between a page
+                // with a photograph on it and a photograph on a page.
+                .navigationBarsPadding()
+                .padding(bottom = 40.dp),
         ) {
-            // The picture is its own control. There is no "change photo" button
-            // anywhere on this screen because the photo is already the biggest,
-            // most obvious target on it, and a button beside it would only be a
-            // second name for the same thing.
-            Box {
-                var photoMenuOpen by remember { mutableStateOf(false) }
-
-                Box(
-                    Modifier.clickable(enabled = !state.photoSaving) { photoMenuOpen = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ContactAvatar(
-                        name = detail.displayName,
-                        // The original, not the preview: this is the one place
-                        // the photo is large enough for the difference to show.
-                        url =
-                            if (detail.hasPhoto) {
-                                photoUrl(detail.id, "original")
-                                    .withPhotoVersion(state.photoVersion)
-                            } else {
-                                null
-                            },
-                        size = 96.dp,
-                    )
-                    if (state.photoSaving) {
-                        // Over the avatar rather than beside it: the wait is
-                        // about this picture, and the encode plus two uploads
-                        // are long enough that a tap with no answer reads as a
-                        // dead control.
-                        Box(
-                            Modifier.size(96.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                Modifier.size(24.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.inverseOnSurface,
-                            )
-                        }
-                    }
-                }
-
-                DropdownMenu(
-                    expanded = photoMenuOpen,
-                    onDismissRequest = { photoMenuOpen = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(if (detail.hasPhoto) "Change photo" else "Add photo") },
-                        onClick = {
-                            photoMenuOpen = false
-                            onPickPhoto()
-                        },
-                    )
-                    // Only offered when there is something to remove — an item
-                    // that would do nothing is worse than a shorter menu.
+            ProfileHeader(
+                detail = detail,
+                photoUrl =
                     if (detail.hasPhoto) {
-                        DropdownMenuItem(
-                            text = { Text("Remove photo") },
-                            onClick = {
-                                photoMenuOpen = false
-                                onRemovePhoto()
-                            },
-                            colors =
-                                MenuDefaults.itemColors(
-                                    textColor = MaterialTheme.colorScheme.error
-                                ),
-                        )
-                    }
-                }
-            }
-            Text(
-                detail.displayName,
-                style = MaterialTheme.typography.headlineSmall,
+                        // The original, not the preview: at the full width of
+                        // the screen a 256px thumbnail is visibly soft.
+                        photoUrl(detail.id, "original").withPhotoVersion(state.photoVersion)
+                    } else {
+                        null
+                    },
+                saving = state.photoSaving,
+                modifier = Modifier.onSizeChanged { headerHeight = it.height },
             )
-            subtitleOf(detail)?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
 
-        Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(18.dp))
 
         // The fields the server holds, grouped the way a person thinks about
         // them. `phone`/`email` on the detail are the server's own summary of
@@ -264,24 +211,49 @@ fun ContactDetailScreen(
         val anniversary = PartialDate.of(detail.anniversary, detail.anniversaryHasYear)
         if (birthday != null || anniversary != null) {
             SectionHeading("Dates")
-            birthday?.let { ActionRow("birthday", formatPartialDate(it), onTap = null) }
-            anniversary?.let { ActionRow("anniversary", formatPartialDate(it), onTap = null) }
+            FieldCard {
+                birthday?.let { ActionRow("birthday", formatPartialDate(it), onTap = null) }
+                if (birthday != null && anniversary != null) RowDivider()
+                anniversary?.let {
+                    ActionRow("anniversary", formatPartialDate(it), onTap = null)
+                }
+            }
         }
 
         detail.notes?.takeIf { it.isNotBlank() }?.let { notes ->
             SectionHeading("Notes")
-            Text(
-                notes,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            FieldCard {
+                Text(
+                    notes,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                )
+            }
+        }
+
+            UdharSection(
+                state = state,
+                onAddEntry = onAddEntry,
+                onSettleUp = onSettleUp,
+                onDeleteEntry = onDeleteEntry,
             )
         }
 
-        UdharSection(
-            state = state,
-            onAddEntry = onAddEntry,
-            onSettleUp = onSettleUp,
-            onDeleteEntry = onDeleteEntry,
+        // Last, so it lays over the scrolling content rather than under it.
+        ProfileTopBar(
+            title = detail.displayName,
+            collapsed = collapsed,
+            // With no photograph the header is a pale panel, so white icons
+            // would be invisible on it. `overPhoto` is what decides whether
+            // there is anything dark to sit on, not whether we are at the top.
+            overPhoto = detail.hasPhoto,
+            onBack = onBack,
+            onEdit = onEdit,
+            onDelete = { confirmingDelete = true },
+            hasPhoto = detail.hasPhoto,
+            photoBusy = state.photoSaving,
+            onPickPhoto = onPickPhoto,
+            onRemovePhoto = onRemovePhoto,
         )
     }
 
@@ -661,6 +633,265 @@ private fun AddEntryForm(
     }
 }
 
+/** The height of the overlaid bar, and so the distance the header has to travel. */
+private val TOP_BAR_HEIGHT = 52.dp
+
+/**
+ * The height of the header when there is no photograph.
+ *
+ * Deliberately shorter than the square a photograph gets. A full-width square
+ * of a single letter is a lot of emptiness to scroll past, and the initials
+ * block is not a picture — pretending it is one only makes the absence louder.
+ */
+private val EMPTY_HEADER_HEIGHT = 232.dp
+
+/**
+ * The photograph, at the width of the screen, with the name written on it.
+ *
+ * Square rather than some cinematic ratio because a square is what a portrait
+ * taken on a phone survives being cropped to, and because the same crop feeds
+ * the circular avatar in the list — one set of bytes, two shapes, no second
+ * decision about what part of someone's face matters.
+ *
+ * The name sits on the picture rather than under it so that the first screenful
+ * is the person rather than a photograph followed by a caption.
+ */
+@Composable
+private fun ProfileHeader(
+    detail: ContactDetail,
+    photoUrl: String?,
+    saving: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .then(
+                if (photoUrl != null) Modifier.aspectRatio(1f)
+                else Modifier.height(EMPTY_HEADER_HEIGHT)
+            )
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    ) {
+        if (photoUrl != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current).data(photoUrl).build(),
+                contentDescription = detail.displayName,
+                // Crop, not Fit: the image was already cropped square on the
+                // way up, so this only ever trims rounding error — and Fit
+                // would letterbox anything that slipped through.
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // A scrim under the text only, not over the whole picture. Enough
+            // to guarantee the name is legible on a bright photograph without
+            // dimming the face it is written across.
+            Box(
+                Modifier.fillMaxWidth()
+                    .fillMaxSize(0.55f)
+                    .align(Alignment.BottomStart)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            1f to AtriaBrand.PhotoScrim,
+                        )
+                    )
+            )
+
+            Column(
+                Modifier.align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    detail.displayName,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = AtriaBrand.OnPhoto,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                subtitleOf(detail)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AtriaBrand.OnPhotoMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                ContactAvatar(name = detail.displayName, url = null, size = 104.dp)
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    detail.displayName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                subtitleOf(detail)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (saving) {
+            // Across the whole header rather than a corner spinner: an encode
+            // plus two uploads is long enough that the picture on screen is
+            // knowably out of date, and saying so is better than leaving the
+            // old one looking current.
+            Box(
+                Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    Modifier.size(28.dp),
+                    strokeWidth = 2.dp,
+                    color = AtriaBrand.OnPhoto,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Back, the name, and everything you can do to this person.
+ *
+ * It starts transparent over the photograph and becomes an ordinary opaque bar
+ * as that photograph scrolls away, which is why every colour here is
+ * interpolated on [collapsed] rather than switched at a threshold: a hard swap
+ * mid-scroll reads as a flicker.
+ *
+ * Edit, delete and the photo actions share one menu because none of them is
+ * what someone opened this screen to do. Putting Delete in the top-right as a
+ * permanently visible red word — which is what this screen used to do — is an
+ * invitation to destroy an address book by mis-tap.
+ */
+@Composable
+private fun ProfileTopBar(
+    title: String,
+    collapsed: Float,
+    overPhoto: Boolean,
+    onBack: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    hasPhoto: Boolean,
+    photoBusy: Boolean,
+    onPickPhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+
+    val expandedTint = if (overPhoto) AtriaBrand.OnPhoto else MaterialTheme.colorScheme.onSurface
+    val tint = lerp(expandedTint, MaterialTheme.colorScheme.onSurface, collapsed)
+
+    Box(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = collapsed))
+            .statusBarsPadding()
+    ) {
+        // A gradient under the icons for as long as they are white, for the
+        // same reason the name gets one: a pale sky in the top of a photograph
+        // would otherwise swallow the way back out of this screen.
+        if (overPhoto && collapsed < 1f) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(TOP_BAR_HEIGHT)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to AtriaBrand.PhotoScrim.copy(alpha = 0.55f * (1f - collapsed)),
+                            1f to Color.Transparent,
+                        )
+                    )
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth().height(TOP_BAR_HEIGHT).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = tint)
+            }
+
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                // Fades in only once the name on the photograph has gone, so
+                // the two are never on screen at the same time saying the same
+                // thing in two different places.
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = collapsed),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = tint)
+                }
+
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Edit") },
+                        onClick = {
+                            menuOpen = false
+                            onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (hasPhoto) "Change photo" else "Add photo") },
+                        enabled = !photoBusy,
+                        onClick = {
+                            menuOpen = false
+                            onPickPhoto()
+                        },
+                    )
+                    // Only offered when there is something to remove — an item
+                    // that would do nothing is worse than a shorter menu.
+                    if (hasPhoto) {
+                        DropdownMenuItem(
+                            text = { Text("Remove photo") },
+                            enabled = !photoBusy,
+                            onClick = {
+                                menuOpen = false
+                                onRemovePhoto()
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Delete contact") },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        },
+                        colors =
+                            MenuDefaults.itemColors(
+                                textColor = MaterialTheme.colorScheme.error
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SectionHeading(text: String) {
     Text(
@@ -668,6 +899,33 @@ private fun SectionHeading(text: String) {
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 6.dp),
+    )
+}
+
+/**
+ * The panel every group of rows sits in.
+ *
+ * The same fill, inset and radius as the udhar card below it and as the panels
+ * on the You tab, so the screen reads as one surface with things set into it
+ * rather than as a list that happens to have headings.
+ */
+@Composable
+private fun FieldCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+        content = content,
+    )
+}
+
+/** Inset from the left so the rule reads as separating rows, not cutting the card. */
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(
+        Modifier.padding(start = 18.dp),
+        color = MaterialTheme.colorScheme.outlineVariant,
     )
 }
 
@@ -679,13 +937,18 @@ private fun FieldSection(
 ) {
     if (fields.isEmpty()) return
     SectionHeading(title)
-    fields.forEach { row(it) }
+    FieldCard {
+        fields.forEachIndexed { index, field ->
+            if (index > 0) RowDivider()
+            row(field)
+        }
+    }
 }
 
 @Composable
 private fun FieldSection(title: String, content: @Composable () -> Unit) {
     SectionHeading(title)
-    content()
+    FieldCard { content() }
 }
 
 /**
@@ -698,7 +961,7 @@ private fun ActionRow(label: String, value: String, onTap: (() -> Unit)?) {
     Column(
         Modifier.fillMaxWidth()
             .then(if (onTap != null) Modifier.clickable(onClick = onTap) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Text(
             label,

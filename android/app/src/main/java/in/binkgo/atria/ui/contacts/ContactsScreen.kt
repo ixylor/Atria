@@ -30,6 +30,8 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,12 +67,15 @@ import `in`.binkgo.atria.contacts.ContactsRepository
  * heading sits above it as plain type, the way every other tab in this app does
  * it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ContactsScreen(
     state: ContactsUiState,
     onQueryChange: (String) -> Unit,
     onOpen: (String) -> Unit,
     onLoadMore: () -> Unit,
+    /** Re-reads the list from the top. Wired to the pull gesture. */
+    onRefresh: () -> Unit,
     onCreate: () -> Unit,
     /** Opens the system contact picker. Wired by the Activity, which owns intents. */
     onImport: () -> Unit,
@@ -148,6 +153,14 @@ fun ContactsScreen(
                     )
 
                 else ->
+                    // Wrapped around the list rather than the whole tab, so the
+                    // search field above stays put while the names underneath
+                    // are pulled down.
+                    PullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = onRefresh,
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
                     LazyColumn(
                         state = list,
                         contentPadding = PaddingValues(bottom = 96.dp),
@@ -163,7 +176,10 @@ fun ContactsScreen(
                             )
                         }
 
-                        if (state.loading) {
+                        // Not while refreshing: that spinner belongs at the top
+                        // with the gesture that started it, and one at each end
+                        // of the list looks like two different loads.
+                        if (state.loading && !state.refreshing) {
                             item(key = "paging") {
                                 Box(
                                     Modifier.fillMaxWidth().padding(vertical = 18.dp),
@@ -176,6 +192,7 @@ fun ContactsScreen(
                                 }
                             }
                         }
+                    }
                     }
             }
         }

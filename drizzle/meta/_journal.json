@@ -64,6 +64,13 @@
       "when": 1789006420476,
       "tag": "0008_fluffy_starjammers",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1789016600181,
+      "tag": "0009_fast_cerise",
+      "breakpoints": true
     }
   ]
 }

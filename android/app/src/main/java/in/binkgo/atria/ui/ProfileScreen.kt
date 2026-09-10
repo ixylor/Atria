@@ -30,7 +30,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -82,6 +84,7 @@ import `in`.binkgo.atria.ui.settings.serverUrlFromScan
  * language, which is why nothing gained a card. Sign out stays outside the
  * groups, at the bottom, because it is not a setting.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     user: SignedInUser?,
@@ -101,12 +104,25 @@ fun ProfileScreen(
     onGrantContacts: () -> Unit,
     onSyncContacts: () -> Unit,
     onResyncContacts: () -> Unit,
+    /** Re-reads the storage figures. Wired to the pull gesture. */
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     padding: PaddingValues,
 ) {
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        // Inset out here rather than on the column: this box places the
+        // indicator at its own top edge, and inside the inset that put the
+        // spinner behind the status bar and started the drag at the screen
+        // edge, where the system notification shade takes it instead.
+        modifier =
+            Modifier.fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(WindowInsets.statusBars),
+    ) {
     Column(
         Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(padding)
             .verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(32.dp),
@@ -157,6 +173,7 @@ fun ProfileScreen(
         }
 
         SignOut(onSignOut = onSignOut, outstanding = gallery.outstandingCount)
+    }
     }
 }
 

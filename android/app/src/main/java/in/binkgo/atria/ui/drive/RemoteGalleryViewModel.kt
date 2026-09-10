@@ -43,6 +43,14 @@ sealed interface OriginalState {
 data class RemoteGalleryState(
     val items: List<RemoteMedia> = emptyList(),
     val loading: Boolean = false,
+    /**
+     * True only while re-reading from the top, never while paging.
+     *
+     * The pull-to-refresh indicator sits above the first row, so driving it
+     * from [loading] would spin it at the top of the grid every time another
+     * page was fetched at the bottom.
+     */
+    val refreshing: Boolean = false,
     val hasMore: Boolean = true,
     /** Null until a read has been attempted, so the grid shows nothing rather than "empty". */
     val loadedOnce: Boolean = false,
@@ -99,6 +107,7 @@ class RemoteGalleryViewModel(application: Application) : AndroidViewModel(applic
                 items = emptyList(),
                 hasMore = true,
                 loading = false,
+                refreshing = true,
                 failed = false,
                 // The base URL is re-read here rather than captured once: the
                 // server can be repointed from the profile tab while this view
@@ -122,7 +131,9 @@ class RemoteGalleryViewModel(application: Application) : AndroidViewModel(applic
             if (page == null) {
                 // Keep whatever is already on screen. Clearing on a failed
                 // *next* page would empty a grid the user was scrolling.
-                _state.update { it.copy(loading = false, loadedOnce = true, failed = true) }
+                _state.update {
+                    it.copy(loading = false, refreshing = false, loadedOnce = true, failed = true)
+                }
                 return@launch
             }
 
@@ -130,12 +141,14 @@ class RemoteGalleryViewModel(application: Application) : AndroidViewModel(applic
             _state.update {
                 // Guard against a refresh landing while this page was in
                 // flight: appending then would duplicate or misorder items.
-                if (requested != null && it.items.isEmpty()) it.copy(loading = false)
+                if (requested != null && it.items.isEmpty())
+                    it.copy(loading = false, refreshing = false)
                 else
                     it.copy(
                         items = it.items + page.items,
                         hasMore = page.nextCursor != null,
                         loading = false,
+                        refreshing = false,
                         loadedOnce = true,
                         failed = false,
                     )
@@ -169,6 +182,22 @@ class RemoteGalleryViewModel(application: Application) : AndroidViewModel(applic
             toggleSelection(item)
             return
         }
+
+        _state.update { it.copy(viewing = item, original = OriginalState.NotApplicable) }
+        loadOriginal(item)
+    }
+
+    /**
+     * Moves the open viewer to another item, as a swipe does.
+     *
+     * Separate from [open] because a swipe is not a tap: it can never mean
+     * "tick this one", and it fires once per page as the pager settles —
+     * including on the page the viewer opened at, which is why re-showing the
+     * item already on screen has to be free rather than a second download of
+     * the same bytes.
+     */
+    fun showing(item: RemoteMedia) {
+        if (_state.value.viewing?.id == item.id) return
 
         _state.update { it.copy(viewing = item, original = OriginalState.NotApplicable) }
         loadOriginal(item)

@@ -18,9 +18,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +38,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.binkgo.atria.contacts.Occasion
+import `in`.binkgo.atria.events.EventOccurrence
+import `in`.binkgo.atria.ui.calendar.timeLabel
 import `in`.binkgo.atria.ledger.ContactBalance
 import `in`.binkgo.atria.ledger.Money
 import `in`.binkgo.atria.ui.contacts.ContactAvatar
@@ -50,30 +58,68 @@ import java.util.Locale
  * illustration of a shrugging inbox, and not an error: an empty day is a good
  * day, and the app should say so plainly and then get out of the way.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
     state: TodayUiState,
     onOpenContact: (String) -> Unit,
     onRefresh: () -> Unit,
+    /**
+     * Opens the month view.
+     *
+     * The calendar lives behind this tab rather than in the tab bar. Today is
+     * the front door and answers "what is happening now"; the grid answers
+     * "what is happening in March", which is a question people ask far less
+     * often than four tabs' worth of prominence would imply — and a fifth tab
+     * would crowd a bar deliberately kept small.
+     */
+    onOpenCalendar: () -> Unit,
     padding: PaddingValues,
 ) {
     val photoUrl = rememberContactPhotoUrl()
     val heading = remember(state.today) { headingDate() }
 
+    PullToRefreshBox(
+        // Only once something has been shown. During the very first load the
+        // screen already has a spinner in the middle of it, and two at once
+        // reads as two things loading.
+        isRefreshing = state.loading && state.loadedOnce,
+        onRefresh = onRefresh,
+        // The status-bar inset belongs out here, not on the column inside.
+        // This box positions the refresh indicator at its own top edge, so
+        // with the inset further in the spinner was drawn behind the status
+        // bar — invisible — and the drag that summons it had to start at the
+        // very top of the screen, which is where the system opens the
+        // notification shade instead.
+        modifier =
+            Modifier.fillMaxSize()
+                .padding(padding)
+                .windowInsetsPadding(WindowInsets.statusBars),
+    ) {
     Column(
         Modifier.fillMaxSize()
-            .padding(padding)
-            .windowInsetsPadding(WindowInsets.statusBars)
             .verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Today", style = MaterialTheme.typography.headlineMedium)
-        Text(
-            heading,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text("Today", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    heading,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            FilledTonalIconButton(onClick = onOpenCalendar, modifier = Modifier.size(44.dp)) {
+                Icon(
+                    Icons.Filled.DateRange,
+                    contentDescription = "Calendar",
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
 
         if (state.loading && !state.loadedOnce) {
             Box(
@@ -141,25 +187,53 @@ fun TodayScreen(
             }
         }
 
+        // Today's diary sits under the birthday panels and above everything
+        // else. A birthday is the day's headline; an appointment at four is the
+        // thing you actually have to do something about.
+        val todayEvents = state.todayEvents
+        if (todayEvents.isNotEmpty()) {
+            SectionLabel("On today")
+            todayEvents.forEach { event ->
+                EventRow(event = event, onOpen = onOpenCalendar)
+            }
+        }
+
         val upcoming = state.upcoming
-        if (upcoming.isNotEmpty()) {
+        val upcomingEvents = state.upcomingEvents()
+
+        if (upcoming.isNotEmpty() || upcomingEvents.isNotEmpty()) {
             SectionLabel("Next two weeks")
+            // Birthdays and diary entries in one sequence rather than two
+            // sections. They are both answers to "what is coming up", and
+            // splitting them would make the reader merge two lists by date in
+            // their head to find out what happens first.
+            val merged =
+                (upcoming.map { Upcoming.Person(it) } +
+                        upcomingEvents.map { (away, event) -> Upcoming.Diary(away, event) })
+                    .sortedBy { it.daysAway }
+
             // Grouped by how soon rather than by date. "Tomorrow" is what a
             // person acts on; "17 September" is something they have to work out
-            // first.
-            upcoming.groupBy { horizonOf(it.daysAway) }.forEach { (horizon, items) ->
+            // first. `groupBy` keeps encounter order, so sorting above is what
+            // puts the headings in the right sequence too.
+            merged.groupBy { horizonOf(it.daysAway) }.forEach { (horizon, items) ->
                 Text(
                     horizon,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
                 )
-                items.forEach { occasion ->
-                    OccasionRow(
-                        occasion = occasion,
-                        photoUrl = photoUrl,
-                        onOpen = { onOpenContact(occasion.contactId) },
-                    )
+                items.forEach { item ->
+                    when (item) {
+                        is Upcoming.Person ->
+                            OccasionRow(
+                                occasion = item.occasion,
+                                photoUrl = photoUrl,
+                                onOpen = { onOpenContact(item.occasion.contactId) },
+                            )
+                        is Upcoming.Diary ->
+                            EventRow(event = item.event, onOpen = onOpenCalendar)
+                    }
                 }
             }
         }
@@ -175,11 +249,82 @@ fun TodayScreen(
             ) {
                 Text("Nothing today.", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "No birthdays in the next two weeks, and nothing outstanding.",
+                    "Nothing in the diary or the next two weeks, and nothing outstanding.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+    }
+}
+
+/**
+ * One line of the fortnight ahead: someone's day, or something in the diary.
+ *
+ * A sealed type rather than two lists, because the section is sorted across
+ * both — a dinner on Thursday has to be able to sit above a birthday on Friday,
+ * which two independently rendered lists could never do.
+ */
+private sealed interface Upcoming {
+    val daysAway: Int
+
+    data class Person(val occasion: Occasion) : Upcoming {
+        override val daysAway: Int
+            get() = occasion.daysAway
+    }
+
+    data class Diary(override val daysAway: Int, val event: EventOccurrence) : Upcoming
+}
+
+/**
+ * An event, in the same shape as the birthday rows beside it.
+ *
+ * A square rather than a circle where the avatar would be: the rows are read as
+ * a column of faces, and a diary entry is not a person. Tapping opens the
+ * calendar rather than an editor — from here the useful question is "what else
+ * is that week", not "let me rename this".
+ */
+@Composable
+private fun EventRow(event: EventOccurrence, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(36.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.DateRange,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(Modifier.weight(1f)) {
+            Text(
+                event.title,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(
+                        timeLabel(event.startsAtMinutes) ?: "All day",
+                        event.location?.takeIf { it.isNotBlank() },
+                    )
+                    .joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
