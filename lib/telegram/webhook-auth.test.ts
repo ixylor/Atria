@@ -34,7 +34,7 @@ describe("parseStartPayload", () => {
   })
 
   it("tolerates the bot-suffixed form Telegram uses in groups", () => {
-    expect(parseStartPayload("/start@vdrive_test_bot abcdefghijklmnop")).toBe("abcdefghijklmnop")
+    expect(parseStartPayload("/start@atria_test_bot abcdefghijklmnop")).toBe("abcdefghijklmnop")
   })
 
   it("tolerates extra whitespace", () => {

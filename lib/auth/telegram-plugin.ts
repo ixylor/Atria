@@ -9,6 +9,13 @@ export const NONCE_TTL_MS = 5 * 60 * 1000
 export type TelegramLoginOptions = {
   /** Bot username without the leading @, used to build the t.me deep link. */
   botUsername: string
+  /**
+   * The one Telegram account this deployment belongs to. Atria is
+   * single-tenant: any other account is refused before a user row can be
+   * created, so a second user is unrepresentable rather than merely
+   * unprivileged.
+   */
+  ownerTelegramId: string
 }
 
 /**
@@ -129,6 +136,19 @@ export function telegramLogin(options: TelegramLoginOptions) {
           const consumed = await ctx.context.internalAdapter.consumeVerificationValue(identifier)
           if (!consumed) {
             return ctx.json({ status: "expired" as const })
+          }
+
+          // Only now, with the nonce spent, decide whether this account may sign in.
+          // Consuming first means a refusal cannot be replayed, and rejecting
+          // before any lookup or insert means a stranger's login touches no
+          // user or account row at all.
+          if (state.telegramId !== options.ownerTelegramId) {
+            ctx.context.logger.warn(
+              `[telegram-login] refused sign-in by telegram:${state.telegramId}: not the owner of this deployment`,
+            )
+            // Deliberately not "expired" and not an error carrying the owner
+            // id: the caller learns it may not sign in, never who may.
+            return ctx.json({ status: "forbidden" as const })
           }
 
           const owner = await ctx.context.internalAdapter.findAccountOwnerByKey({

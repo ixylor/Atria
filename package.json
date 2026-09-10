@@ -1,5 +1,5 @@
 {
-  "name": "v-drive",
+  "name": "atria",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -9,8 +9,11 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:nuke": "docker compose down -v",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node scripts/migrate.mjs",
     "auth:generate": "npx auth@latest generate --output lib/db/schema/auth.ts",
     "telegram:setup": "node scripts/setup-telegram.mjs",
     "telegram:info": "node scripts/setup-telegram.mjs --info"

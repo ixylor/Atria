@@ -1,0 +1,19 @@
+<!--
+  The favicon: the mark on the brand ground.
+
+  A tab favicon is rendered at 16px, so this is not the in-app mark scaled down.
+  The frame is heavier, its corners are less round, and the gap in the top edge
+  is wider than the geometry would suggest — at 16px the true proportions close
+  the gap up and the mark reads as a plain rounded square, which is the one
+  thing it must not.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#101E19"/>
+  <path
+    d="M20.4 7 H22 A5 5 0 0 1 27 12 V20 A5 5 0 0 1 22 25 H10 A5 5 0 0 1 5 20 V12 A5 5 0 0 1 10 7 H11.6"
+    stroke="#ECEEE8"
+    stroke-width="3"
+    stroke-linecap="round"
+    fill="none"/>
+  <rect x="10" y="17.5" width="12" height="3.6" rx="1.8" fill="#E0A94A"/>
+</svg>

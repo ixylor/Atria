@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Alert, Button, Card, Space, Typography } from "antd"
+import { Alert, Button, Typography } from "antd"
 import { authClient } from "@/lib/auth/client"
+import { AtriaMark } from "@/app/_components/atria-logo"
 
 const POLL_INTERVAL_MS = 2000
 
-type Phase = "idle" | "waiting" | "expired" | "error"
+type Phase = "idle" | "waiting" | "expired" | "forbidden" | "error"
 
 export function TelegramLogin() {
   const router = useRouter()
@@ -42,10 +43,9 @@ export function TelegramLogin() {
       window.open(data.url, "_blank", "noopener,noreferrer")
 
       timer.current = setInterval(async () => {
-        const polled = await authClient.$fetch<{ status: "pending" | "ok" | "expired" }>(
-          `/telegram/status?nonce=${encodeURIComponent(data.nonce)}`,
-          { method: "GET" },
-        )
+        const polled = await authClient.$fetch<{
+          status: "pending" | "ok" | "expired" | "forbidden"
+        }>(`/telegram/status?nonce=${encodeURIComponent(data.nonce)}`, { method: "GET" })
         const status = polled.data?.status
         if (status === "ok") {
           stopPolling()
@@ -53,6 +53,11 @@ export function TelegramLogin() {
         } else if (status === "expired") {
           stopPolling()
           setPhase("expired")
+        } else if (status === "forbidden") {
+          // Atria serves one account. Anyone else reaching this is not a
+          // failure to retry, so polling stops for good.
+          stopPolling()
+          setPhase("forbidden")
         }
       }, POLL_INTERVAL_MS)
     } catch {
@@ -62,24 +67,53 @@ export function TelegramLogin() {
   }, [router, stopPolling])
 
   return (
-    <Card style={{ maxWidth: 420, width: "100%" }}>
-      <Space orientation="vertical" size={16} style={{ display: "flex" }}>
-        <Typography.Title level={3} style={{ marginBottom: 0 }}>
-          Sign in to v-drive
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          We use Telegram to identify you. No password, no email.
-        </Typography.Text>
+    // Not a card. A card would put a lid on the one screen whose whole subject
+    // is a room that is open at the top.
+    <div className="relative flex w-full max-w-[26rem] flex-col gap-8">
+      <AtriaMark size={52} className="text-chalk" />
 
-        {phase === "expired" && <Alert type="warning" showIcon title="That link expired. Start again." />}
-        {phase === "error" && <Alert type="error" showIcon title="Could not start sign-in. Try again." />}
+      <div className="flex flex-col gap-3">
+        <h1 className="font-display text-5xl leading-[1.05] tracking-tight text-chalk">
+          Everything you keep,
+          <br />
+          in one private room.
+        </h1>
+        <p className="max-w-[34ch] text-[0.95rem] leading-relaxed text-sage">
+          Atria belongs to one person. Telegram says who you are — no password, no email — and
+          your files stay in storage you own.
+        </p>
+      </div>
 
-        <Button type="primary" size="large" block loading={phase === "waiting"} onClick={begin}>
+      {phase === "expired" && (
+        <Alert type="warning" showIcon title="That link expired. Start again." />
+      )}
+      {phase === "forbidden" && (
+        <Alert
+          type="error"
+          showIcon
+          title="This Atria is private"
+          description="It belongs to one Telegram account, and that is not the one you just used."
+        />
+      )}
+      {phase === "error" && (
+        <Alert type="error" showIcon title="Could not start sign-in. Try again." />
+      )}
+
+      <div className="flex flex-col gap-3">
+        <Button
+          type="primary"
+          size="large"
+          block
+          loading={phase === "waiting"}
+          disabled={phase === "forbidden"}
+          onClick={begin}
+          style={{ height: 52 }}
+        >
           {phase === "waiting" ? "Waiting for Telegram…" : "Continue with Telegram"}
         </Button>
 
         {phase === "waiting" && deepLink && (
-          <Typography.Text type="secondary">
+          <Typography.Text className="!text-sage">
             Telegram should have opened. If it did not,{" "}
             <Typography.Link href={deepLink} target="_blank" rel="noopener noreferrer">
               open the bot manually
@@ -87,7 +121,7 @@ export function TelegramLogin() {
             and tap Start.
           </Typography.Text>
         )}
-      </Space>
-    </Card>
+      </div>
+    </div>
   )
 }

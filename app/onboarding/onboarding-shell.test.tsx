@@ -11,7 +11,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
 }))
 
-function render(botUsername = "vdrive_test_bot", initialChannels: OnboardingChannel[] = []) {
+function render(botUsername = "atria_test_bot", initialChannels: OnboardingChannel[] = []) {
   return renderToStaticMarkup(
     <App>
       <OnboardingShell botUsername={botUsername} initialChannels={initialChannels} />
@@ -34,10 +34,10 @@ describe("OnboardingShell", () => {
    * `TELEGRAM_BOT_USERNAME` is configured by hand, so both spellings arrive.
    */
   it("prints the bot handle with exactly one @", () => {
-    for (const configured of ["vdrive_test_bot", "@vdrive_test_bot"]) {
+    for (const configured of ["atria_test_bot", "@atria_test_bot"]) {
       const html = render(configured)
 
-      expect(html).toContain("@vdrive_test_bot")
+      expect(html).toContain("@atria_test_bot")
       expect(html).not.toContain("@@")
     }
   })
@@ -56,7 +56,7 @@ describe("OnboardingShell", () => {
    * was just told to add the bot and come back.
    */
   it("shows the server-fetched channels on the first paint", () => {
-    const html = render("vdrive_test_bot", [
+    const html = render("atria_test_bot", [
       { id: "c1", chatId: "-1001234567890", title: "Ada's archive", selected: false },
     ])
 

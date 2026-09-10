@@ -7,7 +7,7 @@ import { LOGIN_IDENTIFIER_PREFIX, telegramLogin } from "./telegram-plugin"
  * memoryAdapter keeps these tests database-free, so the whole login flow is
  * verifiable offline — no Neon, no Telegram.
  */
-function makeAuth() {
+function makeAuth(ownerTelegramId = "42") {
   return betterAuth({
     baseURL: "http://localhost:3000",
     secret: "test-secret-at-least-32-characters-long",
@@ -21,7 +21,7 @@ function makeAuth() {
         telegramUsername: { type: "string", required: false, input: false },
       },
     },
-    plugins: [telegramLogin({ botUsername: "vdrive_test_bot" })],
+    plugins: [telegramLogin({ botUsername: "atria_test_bot", ownerTelegramId })],
   })
 }
 
@@ -31,7 +31,7 @@ describe("telegram/start", () => {
 
     const result = await auth.api.telegramStart({ body: {} })
 
-    expect(result.url).toBe(`https://t.me/vdrive_test_bot?start=${result.nonce}`)
+    expect(result.url).toBe(`https://t.me/atria_test_bot?start=${result.nonce}`)
   })
 
   it("mints a nonce with at least 128 bits of entropy in the base64url alphabet", async () => {
@@ -185,6 +185,84 @@ describe("telegram/status", () => {
   })
 })
 
+/**
+ * Atria is single-tenant: one deployment serves exactly one Telegram account.
+ * The gate lives here rather than in a route guard because this is the only
+ * code path that can bring a user row into existence — `emailAndPassword` is
+ * off and Telegram is the only provider, so if `createOAuthUser` is
+ * unreachable for a stranger, a second user is not merely blocked but
+ * unrepresentable.
+ */
+describe("single-tenant owner gate", () => {
+  it("refuses a Telegram account that is not the configured owner", async () => {
+    const auth = makeAuth("42")
+    const { nonce } = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce, telegramId: "99", username: "stranger" } })
+
+    const result = await auth.api.telegramStatus({ query: { nonce } })
+
+    expect(result).toEqual({ status: "forbidden" })
+  })
+
+  it("provisions no user for a non-owner, so a second account cannot exist", async () => {
+    const auth = makeAuth("42")
+    const { nonce } = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce, telegramId: "99" } })
+
+    await auth.api.telegramStatus({ query: { nonce } })
+
+    const ctx = await auth.$context
+    expect(await ctx.internalAdapter.listUsers()).toHaveLength(0)
+  })
+
+  it("mints no session for a non-owner", async () => {
+    const auth = makeAuth("42")
+    const { nonce } = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce, telegramId: "99" } })
+
+    const response = await auth.handler(
+      new Request(`http://localhost:3000/api/auth/telegram/status?nonce=${encodeURIComponent(nonce)}`),
+    )
+
+    expect(response.headers.get("set-cookie")).toBeNull()
+  })
+
+  it("consumes the nonce even when it rejects, so a refusal cannot be replayed", async () => {
+    const auth = makeAuth("42")
+    const { nonce } = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce, telegramId: "99" } })
+
+    await auth.api.telegramStatus({ query: { nonce } })
+    const replay = await auth.api.telegramStatus({ query: { nonce } })
+
+    expect(replay).toEqual({ status: "expired" })
+  })
+
+  it("still lets an owner who already has a user row sign in again", async () => {
+    const auth = makeAuth("42")
+
+    const first = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce: first.nonce, telegramId: "42" } })
+    expect((await auth.api.telegramStatus({ query: { nonce: first.nonce } })).status).toBe("ok")
+
+    const second = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce: second.nonce, telegramId: "42" } })
+
+    expect((await auth.api.telegramStatus({ query: { nonce: second.nonce } })).status).toBe("ok")
+  })
+
+  it("does not leak which account the deployment belongs to", async () => {
+    const auth = makeAuth("42")
+    const { nonce } = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce, telegramId: "99" } })
+
+    const result = await auth.api.telegramStatus({ query: { nonce } })
+
+    expect(JSON.stringify(result)).not.toContain("42")
+    expect(JSON.stringify(result)).not.toContain("99")
+  })
+})
+
 describe("telegram/start over real HTTP", () => {
   // auth.api.* bypasses HTTP entirely, which is how the original 415 got
   // through code review and the test suite. These go through auth.handler so
@@ -202,7 +280,7 @@ describe("telegram/start over real HTTP", () => {
 
     expect(response.status).toBe(200)
     const body = (await response.json()) as { nonce: string; url: string }
-    expect(body.url).toBe(`https://t.me/vdrive_test_bot?start=${body.nonce}`)
+    expect(body.url).toBe(`https://t.me/atria_test_bot?start=${body.nonce}`)
   })
 
   it("serves a GET status request over HTTP", async () => {

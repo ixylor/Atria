@@ -14,13 +14,22 @@ pnpm build    # next build
 pnpm start    # next start (serves the production build)
 pnpm lint     # eslint (flat config, no path arg needed)
 npx tsc --noEmit   # typecheck; tsconfig is noEmit-only, Next does the compiling
-```
+pnpm test     # vitest
 
-There is no test setup in this repo yet.
+pnpm db:up       # local Postgres + Neon HTTP proxy in Docker
+pnpm db:migrate  # apply migrations (scripts/migrate.mjs, NOT drizzle-kit migrate)
+pnpm db:down     # stop the database, keeping data
+```
 
 ## Architecture
 
-Bare `create-next-app` scaffold being built into an app named `v-drive`. Everything lives in `app/` (App Router); there is no `src/`, no `pages/`, and no API routes or data layer yet. `@/*` maps to the repo root.
+**Atria** — a private personal space. File bytes live in a Telegram channel the owner controls; everything else is Postgres via Drizzle. Sign-in is a Telegram bot deep link (Better Auth plus the custom `telegramLogin` plugin in `lib/auth/`). Everything lives in `app/` (App Router) and `lib/`; there is no `src/` and no `pages/`. `@/*` maps to the repo root. `android/` holds a Compose client (`in.binkgo.atria`).
+
+**Single-tenant by construction.** One deployment serves exactly one Telegram account, named by `OWNER_TELEGRAM_ID`. The gate is in `lib/auth/telegram-plugin.ts`, inside `telegramStatus` after the nonce is consumed: a non-owner is refused before `createOAuthUser` can run. That is the *only* code path that can create a user — `emailAndPassword` is disabled and Telegram is the only provider — so a second user is unrepresentable rather than merely unprivileged. Do not add a sign-up route, and do not weaken that check.
+
+`ownerId` columns remain throughout the schema and always hold the owner's id. They were kept deliberately: dropping them would mean a destructive migration against the production Neon database for no behavioural gain. Treat them as load-bearing for the public share endpoints, which still authorize against them.
+
+**The database driver is the same in both environments, on purpose.** Production is Neon over HTTP; local development is Postgres in Docker behind a proxy speaking the same protocol (`docker-compose.yml`). Neon's HTTP driver cannot open a transaction, and `lib/db/driver-constraints.test.ts` fails the build on any `db.transaction()` call — so never "fix" local development by swapping in `drizzle-orm/node-postgres`, which would let that bug pass locally and 500 in production. Apply migrations with `pnpm db:migrate`; `drizzle-kit migrate` picks Neon's websocket driver and silently applies nothing against the local proxy.
 
 Versions matter here — this is **Next.js 16 / React 19 / Tailwind v4 / antd v6**, all of which broke conventions from earlier majors. Consult `node_modules/next/dist/docs/` (see AGENTS.md above) rather than relying on remembered Next.js APIs.
 

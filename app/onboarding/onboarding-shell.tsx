@@ -126,12 +126,16 @@ export function OnboardingShell({
     <Card style={{ maxWidth: 560, width: "100%" }}>
       <Space orientation="vertical" size={16} style={{ display: "flex" }}>
         <Typography.Title level={3} style={{ marginBottom: 0 }}>
-          Choose a channel for your files
+          Welcome to Atria
         </Typography.Title>
-        <Typography.Text type="secondary">
-          v-drive keeps your files in a Telegram channel you own. Set one up and the bot will find
-          it.
-        </Typography.Text>
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+          Atria is your private space — one deployment, one account, yours. Files and photos you
+          keep here, and in time the people and notes that go with them.
+        </Typography.Paragraph>
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+          First, pick where the bytes live. Atria stores them in a Telegram channel you own, so the
+          storage stays yours too. Set one up and the bot will find it.
+        </Typography.Paragraph>
 
         <ol className="m-0 flex list-decimal flex-col gap-2 pl-5">
           <li>Create a Telegram channel, or open one you already have.</li>

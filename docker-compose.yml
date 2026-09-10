@@ -1,0 +1,55 @@
+# Local development database for Atria.
+#
+# Two containers rather than one because the application talks to Postgres over
+# Neon's HTTP driver (`@neondatabase/serverless`), which plain Postgres does not
+# speak. The proxy terminates that HTTP protocol and forwards ordinary wire
+# protocol to Postgres, so `lib/db/index.ts` runs the *same* driver locally as
+# on Vercel — including its lack of transaction support, which
+# `lib/db/driver-constraints.test.ts` exists to guard. Swapping in
+# `drizzle-orm/node-postgres` locally would hide exactly the class of bug that
+# commit dd019dc had to fix in production.
+#
+#   pnpm db:up        start both, wait for health
+#   pnpm db:migrate   apply drizzle migrations
+#   pnpm db:down      stop, keeping data
+#   pnpm db:nuke      stop and delete the volume
+#
+# This never touches the production Neon database. Nothing here reads it.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: atria-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: atria
+      POSTGRES_PASSWORD: atria
+      POSTGRES_DB: atria
+    ports:
+      # Exposed so psql and any GUI client can reach it directly. The app does
+      # not use this port — it goes through the proxy below.
+      - "5432:5432"
+    volumes:
+      - atria-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atria -d atria"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  neon-proxy:
+    image: ghcr.io/timowilhelm/local-neon-http-proxy:main
+    container_name: atria-neon-proxy
+    restart: unless-stopped
+    environment:
+      PG_CONNECTION_STRING: postgres://atria:atria@postgres:5432/atria
+    ports:
+      - "4444:4444"
+    depends_on:
+      postgres:
+        # Without this the proxy starts before Postgres accepts connections and
+        # the first request of a session fails for no visible reason.
+        condition: service_healthy
+
+volumes:
+  atria-pgdata:

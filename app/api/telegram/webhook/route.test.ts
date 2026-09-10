@@ -163,8 +163,8 @@ describe("my_chat_member", () => {
     expect(auth.api.telegramBind).not.toHaveBeenCalled()
   })
 
-  // Anyone may add a public bot to their channel; only v-drive users get a row.
-  it("ignores a promotion by a Telegram account with no v-drive user", async () => {
+  // Anyone may add a public bot to their channel; only Atria users get a row.
+  it("ignores a promotion by a Telegram account with no Atria user", async () => {
     vi.mocked(findUserIdByTelegramId).mockResolvedValue(null)
 
     expect((await POST(webhookRequest(promotion()))).status).toBe(200)

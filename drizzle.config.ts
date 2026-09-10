@@ -6,6 +6,13 @@ config({ path: ".env.local" })
 
 import { defineConfig } from "drizzle-kit"
 
+/**
+ * Used for `drizzle-kit generate`, which only reads the schema and never
+ * connects. Applying migrations is `pnpm db:migrate` (scripts/migrate.mjs) —
+ * not `drizzle-kit migrate`, which sniffs installed packages, picks Neon's
+ * websocket driver, and against the local Docker proxy reports success while
+ * applying nothing.
+ */
 export default defineConfig({
   schema: "./lib/db/schema/index.ts",
   out: "./drizzle",

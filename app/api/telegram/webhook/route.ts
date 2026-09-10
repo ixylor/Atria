@@ -13,7 +13,7 @@ import {
 } from "@/lib/telegram/webhook-auth"
 
 /**
- * Notes the channel against the v-drive user who added the bot, so it is
+ * Notes the channel against the Atria user who added the bot, so it is
  * offered to them during onboarding without their having to type an id.
  *
  * Two reasons to walk away quietly: the acting Telegram account may belong to
@@ -90,8 +90,8 @@ export async function POST(request: Request): Promise<Response> {
     await sendMessage(
       chatId,
       bound
-        ? "You are signed in to v-drive. Head back to your browser."
-        : "That login link has expired. Start a new sign-in from v-drive and try again.",
+        ? "You are signed in to Atria. Head back to your browser."
+        : "That login link has expired. Start a new sign-in from Atria and try again.",
     )
   } catch (error) {
     console.error("[telegram/webhook] could not send confirmation", error)

@@ -11,7 +11,7 @@
 const MESSAGES: Record<string, string> = {
   "not-a-channel": "That is a chat or a group, not a channel. Create a channel and add the bot to it.",
   "bot-not-admin": "Add the bot as an admin of that channel first",
-  "already-claimed": "Another account already stores files in that channel. Pick a different one.",
+  "already-claimed": "That channel is already spoken for. Pick a different one.",
   "telegram-unreachable": "Telegram did not answer. Wait a moment and try again.",
   "channel-not-found": "That channel is no longer on your list. Refresh and pick it again.",
 }
@@ -19,7 +19,7 @@ const MESSAGES: Record<string, string> = {
 const FALLBACK = "That did not work. Try again."
 
 /** Shown when the request never reached us, so there is no slug to look up. */
-export const UNREACHABLE_MESSAGE = "Could not reach v-drive. Check your connection and try again."
+export const UNREACHABLE_MESSAGE = "Could not reach Atria. Check your connection and try again."
 
 export function onboardingErrorMessage(slug: string | undefined): string {
   return (slug && MESSAGES[slug]) || FALLBACK

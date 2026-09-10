@@ -1,2 +1,85 @@
 @import "tailwindcss";
 
+/*
+  Atria's palette: an interior, not a network.
+  ------------------------------------------------------------------
+  Every storage product is blue, and the identity this app inherited was too.
+  Atria is a room — the central court of a house — so the ground is the deep
+  green-black of a shaded courtyard, and the one warm colour is the light
+  falling through the opening in the roof.
+
+  Amber is rationed on purpose. It appears in the basin of the mark and on the
+  single thing you can press, and nowhere else; spent more freely it stops
+  reading as light and starts reading as decoration.
+*/
+:root {
+  /* Ground and surfaces, darkest first. */
+  --color-umbra: #101e19;
+  --color-court: #1b342c;
+  --color-portico: #24463b;
+
+  /* The light through the compluvium. Primary actions, and only those. */
+  --color-lumen: #e0a94a;
+
+  /* Text. Chalk is kept green-cool so it belongs to the ground it sits on. */
+  --color-chalk: #eceee8;
+  --color-sage: #90a79a;
+
+  /* Failure. Warm enough to sit in the palette, distinct enough to stop you. */
+  --color-ember: #b4514c;
+}
+
+@theme inline {
+  --color-umbra: var(--color-umbra);
+  --color-court: var(--color-court);
+  --color-portico: var(--color-portico);
+  --color-lumen: var(--color-lumen);
+  --color-chalk: var(--color-chalk);
+  --color-sage: var(--color-sage);
+  --color-ember: var(--color-ember);
+
+  --font-display: var(--font-instrument-serif), Georgia, "Times New Roman", serif;
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  font-family: var(--font-sans);
+}
+
+/*
+  The signed-out screens own the full window and are the only place the brand
+  speaks at full volume; everything behind the login is antd, retinted rather
+  than restyled. Kept as a class rather than a body rule so the drive's photo
+  grid is never dragged onto this ground.
+*/
+.atrium-ground {
+  background-color: var(--color-umbra);
+  color: var(--color-chalk);
+}
+
+/*
+  A courtyard is lit from above. One soft pool of light behind the content,
+  fading out well before the edges — the single non-flat thing in the design,
+  which is what keeps it from reading as decoration applied everywhere.
+*/
+.atrium-ground::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    62% 44% at 50% 0%,
+    color-mix(in oklab, var(--color-lumen) 13%, transparent),
+    transparent 70%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -56,10 +56,11 @@ export const node = pgTable(
 )
 
 /**
- * Destination chats for chunk bytes, owned per user: a user's files must land
- * in a channel that user controls, never in the operator's. Rows left from the
- * single-channel era carry a null `ownerId` and belong to nobody, so every
- * query here filters on an owner and those rows can never be listed or picked.
+ * Destination chats for chunk bytes. Atria has one owner, and their files must
+ * land in a channel that owner controls — never in the operator's. Rows left
+ * from the single-channel era carry a null `ownerId` and belong to nobody, so
+ * every query here filters on an owner and those rows can never be listed or
+ * picked.
  *
  * A row can only ever arrive from a `my_chat_member` update or an explicit
  * claim — the Bot API has no method to enumerate the chats a bot belongs to, so

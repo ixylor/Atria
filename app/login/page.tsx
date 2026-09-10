@@ -8,7 +8,7 @@ export default async function LoginPage() {
   if (session) redirect("/drive")
 
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
+    <main className="atrium-ground relative flex flex-1 items-center justify-center p-6">
       <TelegramLogin />
     </main>
   )

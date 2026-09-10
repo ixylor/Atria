@@ -5,7 +5,7 @@
  * neither the "@/" path alias nor TypeScript stripping; duplicating a dozen
  * lines of fetch is cheaper than making an ops script depend on a resolver.
  *
- * Usage: pnpm telegram:setup https://v-drive-eight.vercel.app
+ * Usage: pnpm telegram:setup https://atria.example.com
  */
 import { config } from "dotenv"
 config({ path: ".env.local", quiet: true })
