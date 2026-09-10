@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -35,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import `in`.binkgo.atria.R
 import `in`.binkgo.atria.contacts.Occasion
 import `in`.binkgo.atria.events.EventOccurrence
 import `in`.binkgo.atria.ui.calendar.timeLabel
@@ -74,11 +77,22 @@ fun TodayScreen(
      * would crowd a bar deliberately kept small.
      */
     onOpenCalendar: () -> Unit,
+    /**
+     * Opens the dialer.
+     *
+     * On Today rather than on People because dialling is not browsing: it is
+     * something you arrive at the app already wanting to do, and making it the
+     * one floating action on the front door is the difference between two taps
+     * and none. People's own floating button is already spoken for by adding
+     * someone.
+     */
+    onOpenDialer: () -> Unit,
     padding: PaddingValues,
 ) {
     val photoUrl = rememberContactPhotoUrl()
     val heading = remember(state.today) { headingDate() }
 
+    Box(Modifier.fillMaxSize().padding(padding)) {
     PullToRefreshBox(
         // Only once something has been shown. During the very first load the
         // screen already has a spinner in the middle of it, and two at once
@@ -91,10 +105,7 @@ fun TodayScreen(
         // bar — invisible — and the drag that summons it had to start at the
         // very top of the screen, which is where the system opens the
         // notification shade instead.
-        modifier =
-            Modifier.fillMaxSize()
-                .padding(padding)
-                .windowInsetsPadding(WindowInsets.statusBars),
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
     ) {
     Column(
         Modifier.fillMaxSize()
@@ -256,6 +267,19 @@ fun TodayScreen(
             }
         }
     }
+    }
+
+        FloatingActionButton(
+            onClick = onOpenDialer,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_dialpad),
+                contentDescription = "Dial a number",
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 

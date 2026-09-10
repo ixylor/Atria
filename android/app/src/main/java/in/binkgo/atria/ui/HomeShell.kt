@@ -37,13 +37,15 @@ enum class Tab {
     /** What is happening: occasions and who owes whom. The app's front door. */
     Today,
     Contacts,
+    /** The smart inbox: the mail the classifier judged worth reading. */
+    Mail,
     /** What is on the server — and the way to put more there. */
     Drive,
     Settings,
 }
 
 /**
- * The signed-in shell: four bottom tabs over one screen each.
+ * The signed-in shell: five bottom tabs over one screen each.
  *
  * Today comes first because that is what the app is for now — what is happening
  * and who owes whom. The phone's photo grid used to hold the front door and
@@ -64,6 +66,7 @@ fun HomeShell(
     outstandingCount: Int,
     today: @Composable (PaddingValues) -> Unit,
     contacts: @Composable (PaddingValues) -> Unit,
+    mail: @Composable (PaddingValues) -> Unit,
     drive: @Composable (PaddingValues) -> Unit,
     settings: @Composable (PaddingValues) -> Unit,
 ) {
@@ -80,6 +83,7 @@ fun HomeShell(
             when (tab) {
                 Tab.Today -> today(padding)
                 Tab.Contacts -> contacts(padding)
+                Tab.Mail -> mail(padding)
                 Tab.Drive -> drive(padding)
                 Tab.Settings -> settings(padding)
             }
@@ -133,6 +137,12 @@ private fun FloatingTabBar(tab: Tab, onTabChange: (Tab) -> Unit, outstanding: In
                     onClick = { onTabChange(Tab.Contacts) },
                     icon = R.drawable.ic_tab_contacts,
                     label = "People",
+                )
+                TabItem(
+                    selected = tab == Tab.Mail,
+                    onClick = { onTabChange(Tab.Mail) },
+                    icon = R.drawable.ic_tab_mail,
+                    label = "Mail",
                 )
                 TabItem(
                     selected = tab == Tab.Drive,

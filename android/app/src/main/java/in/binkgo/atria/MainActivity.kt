@@ -53,6 +53,13 @@ import `in`.binkgo.atria.ui.contacts.PhotoCropScreen
 import `in`.binkgo.atria.ui.calendar.CalendarScreen
 import `in`.binkgo.atria.ui.calendar.CalendarViewModel
 import `in`.binkgo.atria.ui.calendar.EventEditScreen
+import `in`.binkgo.atria.mail.MailNotifications
+import `in`.binkgo.atria.mail.MailSyncScheduler
+import `in`.binkgo.atria.ui.mail.MailDetailScreen
+import `in`.binkgo.atria.ui.mail.MailScreen
+import `in`.binkgo.atria.ui.mail.MailViewModel
+import `in`.binkgo.atria.ui.dialer.DialerScreen
+import `in`.binkgo.atria.ui.dialer.DialerViewModel
 import `in`.binkgo.atria.ui.today.TodayScreen
 import `in`.binkgo.atria.ui.today.TodayViewModel
 import `in`.binkgo.atria.ui.gallery.MediaViewer
@@ -80,6 +87,8 @@ class MainActivity : ComponentActivity() {
     private val contacts: ContactsViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
     private val calendar: CalendarViewModel by viewModels()
+    private val dialer: DialerViewModel by viewModels()
+    private val mail: MailViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -132,15 +141,32 @@ class MainActivity : ComponentActivity() {
                     // tab the user was on.
                     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
 
+                    // Arriving from a "you have important mail" notification
+                    // should land on the mail, not on Today. Read once and
+                    // cleared from the intent, so a rotation does not drag the
+                    // user back here after they have navigated away.
+                    LaunchedEffect(Unit) {
+                        if (intent?.getBooleanExtra(MailNotifications.EXTRA_OPEN_MAIL, false) == true) {
+                            tab = Tab.Mail
+                            intent.removeExtra(MailNotifications.EXTRA_OPEN_MAIL)
+                        }
+                    }
+
                     // The phone's photo grid has no tab any more. It opens from
                     // Atria, at the moment the user wants to send something,
                     // rather than occupying the bar all day.
                     var showBackupPicker by rememberSaveable { mutableStateOf(false) }
 
                     // The month view, opened from Today. Not a tab: the bar is
-                    // deliberately four wide, and a calendar is something you
-                    // go and look at rather than somewhere you live.
+                    // deliberately narrow, and a calendar is something you go
+                    // and look at rather than somewhere you live.
                     var showCalendar by rememberSaveable { mutableStateOf(false) }
+
+                    // The dialer, opened from Today's floating button. Over the
+                    // shell rather than a tab of its own for the same reason
+                    // the calendar is: placing a call is an errand you finish
+                    // and leave, not somewhere you sit.
+                    var showDialer by rememberSaveable { mutableStateOf(false) }
 
 
                     var contactsGranted by
@@ -207,6 +233,10 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(state is AppUiState.Drive) {
                         if (state !is AppUiState.Drive) return@LaunchedEffect
                         OccasionScheduler.ensureDaily(this@MainActivity)
+                        // Unconditional, unlike contact sync: mail needs no
+                        // device permission, and the worker itself returns
+                        // success immediately when no mailbox is connected.
+                        MailSyncScheduler.ensurePeriodic(this@MainActivity)
                         if (DeviceContacts.granted(this@MainActivity)) {
                             ContactSyncScheduler.ensurePeriodic(this@MainActivity)
                         }
@@ -317,6 +347,7 @@ class MainActivity : ComponentActivity() {
                                             },
                                             onRefresh = today::refresh,
                                             onOpenCalendar = { showCalendar = true },
+                                            onOpenDialer = { showDialer = true },
                                             padding = padding,
                                         )
                                     },
@@ -335,6 +366,26 @@ class MainActivity : ComponentActivity() {
                                             onRefresh = contacts::refresh,
                                             onCreate = contacts::startCreate,
                                             onImport = { contactPickerLauncher.launch(null) },
+                                            padding = padding,
+                                        )
+                                    },
+                                    mail = { padding ->
+                                        val mailState by mail.state.collectAsState()
+
+                                        // Read on first show, like the drive:
+                                        // a user who never opens this tab
+                                        // should not pay for the request.
+                                        LaunchedEffect(Unit) { mail.loadOnce() }
+
+                                        MailScreen(
+                                            state = mailState,
+                                            onView = mail::setView,
+                                            onOpen = mail::open,
+                                            onLoadMore = mail::loadMore,
+                                            // The pull gesture both re-reads
+                                            // what is stored and asks the
+                                            // worker to go and fetch more.
+                                            onRefresh = { mail.refresh(requestSync = true) },
                                             padding = padding,
                                         )
                                     },
@@ -496,6 +547,50 @@ class MainActivity : ComponentActivity() {
                                             )
                                             .show()
                                         contacts.messageShown()
+                                    }
+                                }
+
+                                // One message, over the shell like every other
+                                // full-screen thing here, so closing it returns
+                                // to the inbox at the same scroll position.
+                                val openMail by mail.state.collectAsState()
+                                if (openMail.open != null || openMail.openLoading) {
+                                    BackHandler { mail.close() }
+
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        MailDetailScreen(
+                                            detail = openMail.open,
+                                            loading = openMail.openLoading,
+                                            onBack = mail::close,
+                                            onMarkUnread = {
+                                                openMail.open?.let { mail.markRead(it.id, false) }
+                                                mail.close()
+                                            },
+                                        )
+                                    }
+                                }
+
+                                if (showDialer) {
+                                    val dialerState by dialer.state.collectAsState()
+
+                                    BackHandler { showDialer = false }
+
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        DialerScreen(
+                                            state = dialerState,
+                                            onQueryChange = dialer::setQuery,
+                                            onKey = dialer::press,
+                                            onBackspace = dialer::backspace,
+                                            onClear = dialer::clear,
+                                            onRetry = dialer::retry,
+                                            // What was typed is left alone on
+                                            // the way out: dialling hands off
+                                            // to another app and coming back to
+                                            // an emptied keypad would mean
+                                            // typing the number twice.
+                                            onCall = { number -> dial(number) },
+                                            onClose = { showDialer = false },
+                                        )
                                     }
                                 }
 
