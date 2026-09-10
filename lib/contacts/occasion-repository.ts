@@ -45,8 +45,9 @@ export async function listOccasionSources(ownerId: string): Promise<OccasionSour
 
   if (rows.length === 0) return []
 
-  const ids = rows.map((row) => row.contactId)
-
+  // Scoped by owner rather than by the ids above: every contact with a date
+  // field is already in `rows` by the filter, so the two agree, and an owner
+  // predicate keeps these queries off a list that grows with the address book.
   const [dates, photos] = await Promise.all([
     db
       .select({

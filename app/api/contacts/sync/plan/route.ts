@@ -1,0 +1,39 @@
+import { z } from "zod"
+import { getApiSession } from "@/lib/auth/session"
+import { MAX_PLAN_ENTRIES, planSync } from "@/lib/contacts/sync"
+
+export const runtime = "nodejs"
+
+/**
+ * `"${deviceId}:${lookupKey}"`. Long enough for a lookup key, bounded so one
+ * request cannot ask Postgres to match megabytes of text.
+ */
+const sourceKey = z.string().min(1).max(300)
+
+export const planBody = z.object({
+  entries: z
+    .array(z.object({ sourceKey, sourceHash: z.string().min(1).max(200) }))
+    .max(MAX_PLAN_ENTRIES),
+})
+
+/**
+ * The first half of a sync: the phone says what it has and what each contact
+ * hashes to, and the server answers with only the keys it needs in full.
+ *
+ * This is what keeps a routine sync nearly free — an unchanged address book is
+ * one small request and zero writes. It is the same shape as `BackupIndex` on
+ * the phone: ask what is already there, then send the difference.
+ *
+ * There is no `deviceId` field, despite the phone having one: it is already
+ * embedded in every `sourceKey`, and a second copy would be a value the server
+ * could disagree with.
+ */
+export async function POST(request: Request): Promise<Response> {
+  const session = await getApiSession(request)
+  if (!session) return Response.json({ error: "unauthorized" }, { status: 401 })
+
+  const parsed = planBody.safeParse(await request.json().catch(() => null))
+  if (!parsed.success) return Response.json({ error: "invalid-body" }, { status: 400 })
+
+  return Response.json({ stale: await planSync(session.user.id, parsed.data.entries) })
+}
