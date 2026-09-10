@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import `in`.binkgo.atria.R
 import `in`.binkgo.atria.auth.SignedInUser
 import `in`.binkgo.atria.drive.ManifestSummary
+import `in`.binkgo.atria.mail.MailAccount
 import `in`.binkgo.atria.media.Album
 import `in`.binkgo.atria.ui.gallery.GalleryState
 import `in`.binkgo.atria.ui.settings.QrScan
@@ -77,9 +80,9 @@ import `in`.binkgo.atria.ui.settings.serverUrlFromScan
  * are now one continuous scroll, and a flat scroll is only scannable while it
  * fits on a screen. Past that, "which knob was it?" turns into reading every
  * row in order. So the page is cut into named groups — Account, Photos &
- * backup, Contacts, Storage, Advanced — each headed by the same [SectionLabel]
- * the screen already used, via [SettingsGroup]. The heading carries the
- * category, the subtitle says what lives under it, and the panels themselves
+ * backup, Contacts, Mail, Storage, Advanced — each headed by the same
+ * [SectionLabel] the screen already used, via [SettingsGroup]. The heading
+ * carries the category, the subtitle says what lives under it, and the panels
  * keep their existing treatments: the grouping is navigation, not a new visual
  * language, which is why nothing gained a card. Sign out stays outside the
  * groups, at the bottom, because it is not a setting.
@@ -104,6 +107,11 @@ fun ProfileScreen(
     onGrantContacts: () -> Unit,
     onSyncContacts: () -> Unit,
     onResyncContacts: () -> Unit,
+    mailAccounts: List<MailAccount>,
+    /** Opens the browser at Google's consent screen. Null days means all mail. */
+    onConnectMail: (Int?) -> Unit,
+    onSyncMail: () -> Unit,
+    onDisconnectMail: (String) -> Unit,
     /** Re-reads the storage figures. Wired to the pull gesture. */
     refreshing: Boolean,
     onRefresh: () -> Unit,
@@ -153,6 +161,15 @@ fun ProfileScreen(
                 onGrant = onGrantContacts,
                 onSync = onSyncContacts,
                 onResync = onResyncContacts,
+            )
+        }
+
+        SettingsGroup("Mail", "Mailboxes Atria pulls in and sorts for you.") {
+            MailPanel(
+                accounts = mailAccounts,
+                onConnect = onConnectMail,
+                onSync = onSyncMail,
+                onDisconnect = onDisconnectMail,
             )
         }
 
@@ -505,6 +522,105 @@ private fun ContactsPanel(
         }
     }
 }
+
+/**
+ * Connecting a mailbox, and what is connected already.
+ *
+ * The connect button opens a browser rather than doing anything in-app,
+ * because Google's consent screen is a browser flow and Atria is not going to
+ * embed a WebView to hold someone's Google password. The phone's browser does
+ * not share the app's session cookie, so the server sends it to the Atria
+ * login page first — which is worth saying on screen rather than letting it
+ * surprise anyone.
+ *
+ * Disconnecting is offered here and reading is not: this is the tab for
+ * settings, and the mail itself has a tab of its own.
+ */
+@Composable
+private fun MailPanel(
+    accounts: List<MailAccount>,
+    onConnect: (Int?) -> Unit,
+    onSync: () -> Unit,
+    onDisconnect: (String) -> Unit,
+) {
+    // 90 days is the default for the reason the web client uses it: enough
+    // mail to judge the sorting by, small enough that the first sync and the
+    // first classification bill are both modest.
+    var windowDays by rememberSaveable { mutableStateOf<Int?>(90) }
+
+    Column {
+        for (account in accounts) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(account.email, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        when {
+                            account.status == "reauth_required" -> "Needs reconnecting"
+                            !account.backfillDone -> "First sync still running"
+                            else -> "Syncing"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color =
+                            if (account.status == "reauth_required")
+                                MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { onDisconnect(account.id) }) { Text("Disconnect") }
+            }
+        }
+
+        if (accounts.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(14.dp))
+            Button(onClick = onSync, shape = MaterialTheme.shapes.small) { Text("Sync now") }
+            Spacer(Modifier.height(20.dp))
+        }
+
+        Text(
+            if (accounts.isEmpty())
+                "Connect Gmail and Atria will pull your mail in, sort it, and show only what " +
+                    "matters. This opens your browser to sign in with Google."
+            else "Connect another mailbox.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Spacer(Modifier.height(12.dp))
+        Text("How much history to fetch", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(6.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in HISTORY_OPTIONS) {
+                FilterChip(
+                    selected = windowDays == option.days,
+                    onClick = { windowDays = option.days },
+                    label = { Text(option.label) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { onConnect(windowDays) }, shape = MaterialTheme.shapes.small) {
+            Text("Connect Gmail")
+        }
+    }
+}
+
+/** Null days is all mail, which is a real choice rather than a missing one. */
+private data class HistoryOption(val label: String, val days: Int?)
+
+private val HISTORY_OPTIONS =
+    listOf(
+        HistoryOption("30 days", 30),
+        HistoryOption("90 days", 90),
+        HistoryOption("A year", 365),
+        HistoryOption("All", null),
+    )
 
 @Composable
 private fun SectionLabel(text: String) {

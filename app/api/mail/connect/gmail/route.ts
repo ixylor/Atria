@@ -21,7 +21,14 @@ const windowParam = z.enum(["30", "90", "365", "all"]).default("90")
 
 export async function GET(request: Request): Promise<Response> {
   const session = await getApiSession(request)
-  if (!session) return Response.json({ error: "unauthorized" }, { status: 401 })
+  // A redirect, not the 401 the other mail endpoints answer with. This one is
+  // opened in a browser — including from the phone, whose app session lives in
+  // its own cookie jar and is not shared with Chrome — so a signed-out visitor
+  // needs somewhere to go rather than a JSON error to stare at. They land back
+  // here after signing in.
+  if (!session) {
+    return Response.redirect(new URL("/login", env.BETTER_AUTH_URL), 302)
+  }
 
   const parsed = windowParam.safeParse(
     new URL(request.url).searchParams.get("syncWindowDays") ?? undefined,

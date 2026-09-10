@@ -144,6 +144,21 @@ class MailRepository(private val api: ApiClient) {
         return MailPage(parsed.messages, parsed.nextCursor)
     }
 
+    /** Drops the connection and its tokens. Synced messages stay. */
+    suspend fun disconnect(accountId: String): Boolean =
+        api.delete("/api/mail/accounts/$accountId") is ApiResult.Ok
+
+    /**
+     * Where a browser is sent to connect a mailbox.
+     *
+     * The consent flow is a browser round trip and cannot happen inside the
+     * app's own HTTP client: the app's session cookie lives in OkHttp's jar,
+     * so the browser arrives signed out and the server sends it to the login
+     * page first. That is why this is a URL for an Intent rather than a call.
+     */
+    fun connectUrl(syncWindowDays: Int?): String =
+        "${api.baseUrl}/api/mail/connect/gmail?syncWindowDays=" + (syncWindowDays?.toString() ?: "all")
+
     suspend fun detail(id: String): MailDetail? {
         val body = (api.get("/api/mail/messages/$id") as? ApiResult.Ok)?.body ?: return null
         return runCatching { json.decodeFromString<MessageBody>(body).message }.getOrNull()

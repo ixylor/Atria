@@ -421,6 +421,12 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                     settings = { padding ->
+                                        val settingsMailState by mail.state.collectAsState()
+
+                                        // Just the mailbox list — this tab
+                                        // draws account rows, not messages.
+                                        LaunchedEffect(Unit) { mail.loadAccounts() }
+
                                         ProfileScreen(
                                             user = drive.user,
                                             summary = drive.summary,
@@ -461,6 +467,25 @@ class MainActivity : ComponentActivity() {
                                                     force = true,
                                                 )
                                             },
+                                            mailAccounts = settingsMailState.accounts,
+                                            onConnectMail = { days ->
+                                                // A browser, not a WebView:
+                                                // Google's consent screen asks
+                                                // for a password, and no app
+                                                // of ours is going to be the
+                                                // thing it is typed into.
+                                                openInBrowser(mail.connectUrl(days))
+                                            },
+                                            onSyncMail = {
+                                                MailSyncScheduler.syncNow(this@MainActivity)
+                                                Toast.makeText(
+                                                        this@MainActivity,
+                                                        "Fetching mail…",
+                                                        Toast.LENGTH_SHORT,
+                                                    )
+                                                    .show()
+                                            },
+                                            onDisconnectMail = mail::disconnect,
                                             refreshing = appRefreshing,
                                             onRefresh = viewModel::refreshSummary,
                                             padding = padding,
@@ -785,6 +810,22 @@ private fun ComponentActivity.dial(number: String) {
         startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))))
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "No dialer on this device", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * Hands a URL to the phone's browser.
+ *
+ * Used for Google's consent screen, which is the one flow Atria deliberately
+ * does not host: an OAuth password typed into a WebView the app controls is
+ * exactly the shape of a phishing screen, and a real browser is what lets
+ * someone check the address bar before typing it.
+ */
+private fun ComponentActivity.openInBrowser(url: String) {
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "No browser on this device", Toast.LENGTH_SHORT).show()
     }
 }
 

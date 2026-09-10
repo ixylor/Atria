@@ -187,6 +187,40 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repo.setRead(id, isRead) }
     }
 
+    /**
+     * Reads just the connected mailboxes.
+     *
+     * Separate from [refresh] because the Settings tab needs the account list
+     * and nothing else — fetching a page of mail to draw a row saying
+     * "owner@example.com" would be a wasted request every time that tab is
+     * opened.
+     */
+    fun loadAccounts() {
+        viewModelScope.launch {
+            val accounts = repo.accounts() ?: return@launch
+            _state.update { it.copy(accounts = accounts) }
+        }
+    }
+
+    /** Where Settings sends the browser to connect a mailbox. */
+    fun connectUrl(syncWindowDays: Int?): String = repo.connectUrl(syncWindowDays)
+
+    /**
+     * Disconnects a mailbox.
+     *
+     * The messages already synced are kept — that is the server's decision,
+     * documented on the endpoint — so this removes the connection, not the
+     * archive. The list is re-read afterwards rather than edited in place,
+     * because the server is what decides whether the row is gone.
+     */
+    fun disconnect(accountId: String) {
+        viewModelScope.launch {
+            repo.disconnect(accountId)
+            loadAccounts()
+            refresh()
+        }
+    }
+
     private fun importanceFor(view: MailView): String? =
         when (view) {
             // Both of these want every band; Unread narrows by read state
