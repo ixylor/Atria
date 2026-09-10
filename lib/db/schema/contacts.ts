@@ -154,6 +154,15 @@ export const contactPhoto = pgTable(
      * the blurry one on the phone.
      */
     source: text("source", { enum: ["device", "manual"] }).notNull(),
+    /**
+     * What the bytes actually are, so the original is served as itself.
+     *
+     * The preview is always a JPEG, but the original is whatever was uploaded —
+     * and answering a PNG with `image/jpeg` gives the browser a broken image
+     * rather than a slow one. Reported by the client, since the server never
+     * decodes the file.
+     */
+    mimeType: text("mime_type").notNull().default("image/jpeg"),
     chatId: text("chat_id").notNull(),
     messageId: bigint("message_id", { mode: "number" }).notNull(),
     fileUniqueId: text("file_unique_id").notNull(),

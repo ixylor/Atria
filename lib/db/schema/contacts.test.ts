@@ -93,6 +93,7 @@ describe("contact_photo table", () => {
         "height",
         "id",
         "message_id",
+        "mime_type",
         "size_bytes",
         "source",
         "variant",
@@ -109,5 +110,13 @@ describe("contact_photo table", () => {
   // Cache only: rebuildable via forwardMessage, so it must never be required.
   it("leaves file_id nullable", () => {
     expect(config.columns.find((c) => c.name === "file_id")?.notNull).toBe(false)
+  })
+
+  // The preview is always JPEG; the original is whatever was uploaded, and
+  // serving a PNG as image/jpeg gives a broken image rather than a slow one.
+  it("records the mime type so the original is served as itself", () => {
+    const mimeType = config.columns.find((c) => c.name === "mime_type")
+    expect(mimeType?.notNull).toBe(true)
+    expect(mimeType?.hasDefault).toBe(true)
   })
 })

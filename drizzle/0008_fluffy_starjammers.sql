@@ -1,0 +1,1 @@
+ALTER TABLE "contact_photo" ADD COLUMN "mime_type" text DEFAULT 'image/jpeg' NOT NULL;
