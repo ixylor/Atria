@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react"
 import Link from "next/link"
-import { AppstoreOutlined, BarsOutlined, PictureOutlined } from "@ant-design/icons"
+import { AppstoreOutlined, BarsOutlined, MailOutlined, PictureOutlined } from "@ant-design/icons"
 import { Button, Flex, Segmented, Typography } from "antd"
 import type { DriveEntry } from "@/lib/drive/list"
 import { AlbumBar } from "./album-bar"
@@ -61,6 +61,9 @@ export function DriveShell({ userName, entries }: { userName: string; entries: D
           />
           <Link href="/albums">
             <Button icon={<PictureOutlined />}>Albums</Button>
+          </Link>
+          <Link href="/mail">
+            <Button icon={<MailOutlined />}>Mail</Button>
           </Link>
           <SignOutButton />
         </Flex>
