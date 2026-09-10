@@ -125,6 +125,17 @@ class ApiClient(
         execute(Request.Builder().url(baseUrl + path).post(body.toRequestBody(JSON)).build())
 
     /**
+     * PATCH with a JSON body.
+     *
+     * Editing a contact sends only the fields the form holds, and the routes
+     * answer PATCH rather than PUT for exactly that reason — a PUT would mean
+     * "this is the whole contact now", and a screen that never loaded a field
+     * would silently erase it.
+     */
+    suspend fun patchJson(path: String, body: String): ApiResult<String> =
+        execute(Request.Builder().url(baseUrl + path).patch(body.toRequestBody(JSON)).build())
+
+    /**
      * GETs raw bytes.
      *
      * Separate from [get] because that one decodes to a String, and running

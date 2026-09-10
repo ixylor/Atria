@@ -28,6 +28,18 @@
         android:maxSdkVersion="32" />
 
     <!--
+      Reading the address book, so contacts can be copied into Atria.
+
+      Read-only, and there is deliberately no WRITE_CONTACTS: the sync is
+      one-way. Atria is a durable copy of the phone, never a second source of
+      truth for it, so nothing here can edit or delete a contact on the device.
+
+      Unlike the media permissions above this one has not changed across the
+      versions the app supports, so there is no ladder to climb.
+    -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!--
       Backing up continues with the app closed, which on Android means a
       foreground service and a notification the user can see. The ladder splits
       the same way the media permissions above do.
@@ -63,7 +75,7 @@
       rather than replacing it.
     -->
     <application
-        android:name=".VDriveApp"
+        android:name=".AtriaApp"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -71,7 +83,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.VDrive">
+        android:theme="@style/Theme.Atria">
         <activity
             android:name=".MainActivity"
             android:exported="true"

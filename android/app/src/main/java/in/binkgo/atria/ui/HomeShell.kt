@@ -23,34 +23,43 @@ import androidx.compose.ui.unit.dp
 import `in`.binkgo.atria.R
 
 enum class Tab {
-    Home,
-    Albums,
-    /** What is on the server, as opposed to Home, which is what is on the phone. */
+    /** What is happening: occasions and who owes whom. The app's front door. */
+    Today,
+    Contacts,
+    /** What is on the phone. */
+    Photos,
+    /** What is on the server, as opposed to Photos, which is what is on the phone. */
     Drive,
-    Profile,
+    Settings,
 }
 
 /**
- * The signed-in shell: four bottom tabs over one screen each.
+ * The signed-in shell: five bottom tabs over one screen each.
+ *
+ * Today comes first because that is what the app is for now — what is happening
+ * and who owes whom. The photo grid was the front door while Atria was a
+ * gallery; it still earns a tab, but it is somewhere you go rather than where
+ * you land.
  *
  * The tab is hoisted rather than remembered here, because opening an album has
  * to move the user to the photo grid — an album is a filter on that grid, not a
  * screen of its own, so the navigation and the filter must be set together.
  *
- * The first three tabs read the same `GalleryViewModel`, which is why the badge can
- * show live upload progress while the user is looking at another tab: the work
- * is owned by the view model and the backup queue, not by whichever screen is
- * composed.
+ * The badge sits on Drive: uploads are work headed for the server, so that is
+ * the tab a user checks to see whether it arrived. It can show live progress
+ * while the user is looking at another tab because the work is owned by the
+ * view model and the backup queue, not by whichever screen is composed.
  */
 @Composable
 fun HomeShell(
     tab: Tab,
     onTabChange: (Tab) -> Unit,
     outstandingCount: Int,
-    home: @Composable (PaddingValues) -> Unit,
-    albums: @Composable (PaddingValues) -> Unit,
+    today: @Composable (PaddingValues) -> Unit,
+    contacts: @Composable (PaddingValues) -> Unit,
+    photos: @Composable (PaddingValues) -> Unit,
     drive: @Composable (PaddingValues) -> Unit,
-    profile: @Composable (PaddingValues) -> Unit,
+    settings: @Composable (PaddingValues) -> Unit,
 ) {
     // Everything not yet finished, counted once each. Derived in GalleryState
     // so the three places that show this number cannot drift apart.
@@ -72,31 +81,37 @@ fun HomeShell(
                     tonalElevation = 0.dp,
                 ) {
                     TabItem(
-                        selected = tab == Tab.Home,
-                        onClick = { onTabChange(Tab.Home) },
-                        icon = R.drawable.ic_tab_photos,
-                        label = "Photos",
+                        selected = tab == Tab.Today,
+                        onClick = { onTabChange(Tab.Today) },
+                        icon = R.drawable.ic_tab_today,
+                        label = "Today",
                     )
                     TabItem(
-                        selected = tab == Tab.Albums,
-                        onClick = { onTabChange(Tab.Albums) },
-                        icon = R.drawable.ic_tab_albums,
-                        label = "Albums",
+                        selected = tab == Tab.Contacts,
+                        onClick = { onTabChange(Tab.Contacts) },
+                        icon = R.drawable.ic_tab_contacts,
+                        label = "People",
+                    )
+                    TabItem(
+                        selected = tab == Tab.Photos,
+                        onClick = { onTabChange(Tab.Photos) },
+                        icon = R.drawable.ic_tab_photos,
+                        label = "Photos",
                     )
                     TabItem(
                         selected = tab == Tab.Drive,
                         onClick = { onTabChange(Tab.Drive) },
                         icon = R.drawable.ic_tab_drive,
                         label = "Atria",
-                    )
-                    TabItem(
-                        selected = tab == Tab.Profile,
-                        onClick = { onTabChange(Tab.Profile) },
-                        icon = R.drawable.ic_tab_you,
-                        label = "You",
                         // Work still to do is not a problem, and the default
                         // badge is the same red the app uses for a failure.
                         badge = if (outstanding > 0) outstanding.toString() else null,
+                    )
+                    TabItem(
+                        selected = tab == Tab.Settings,
+                        onClick = { onTabChange(Tab.Settings) },
+                        icon = R.drawable.ic_tab_you,
+                        label = "You",
                     )
                 }
             }
@@ -107,10 +122,11 @@ fun HomeShell(
             // them: the grids consume only the bottom (they scroll under the
             // status bar by design), the profile pads all round.
             when (tab) {
-                Tab.Home -> home(padding)
-                Tab.Albums -> albums(padding)
+                Tab.Today -> today(padding)
+                Tab.Contacts -> contacts(padding)
+                Tab.Photos -> photos(padding)
                 Tab.Drive -> drive(padding)
-                Tab.Profile -> profile(padding)
+                Tab.Settings -> settings(padding)
             }
         }
     }

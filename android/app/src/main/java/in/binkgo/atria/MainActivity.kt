@@ -12,18 +12,39 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import android.widget.Toast
+import `in`.binkgo.atria.contacts.ContactSyncScheduler
+import `in`.binkgo.atria.contacts.DeviceContacts
 import `in`.binkgo.atria.media.LocalMedia
 import `in`.binkgo.atria.media.MediaPermissions
+import `in`.binkgo.atria.occasions.OccasionScheduler
+import `in`.binkgo.atria.ui.contacts.ContactDetailScreen
+import `in`.binkgo.atria.ui.contacts.ContactEditScreen
+import `in`.binkgo.atria.ui.contacts.ContactsScreen
+import `in`.binkgo.atria.ui.contacts.ContactsViewModel
+import `in`.binkgo.atria.ui.today.TodayScreen
+import `in`.binkgo.atria.ui.today.TodayViewModel
 import `in`.binkgo.atria.ui.gallery.MediaViewer
 import `in`.binkgo.atria.ui.AppScreen
 import `in`.binkgo.atria.ui.AppUiState
@@ -49,6 +70,8 @@ class MainActivity : ComponentActivity() {
     private val onboarding: OnboardingViewModel by viewModels()
     private val remoteGallery: RemoteGalleryViewModel by viewModels()
     private val driveAlbums: DriveAlbumsViewModel by viewModels()
+    private val contacts: ContactsViewModel by viewModels()
+    private val today: TodayViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,7 +138,26 @@ class MainActivity : ComponentActivity() {
                     // Hoisted out of HomeShell because opening an album has to
                     // set the filter and move tabs together. rememberSaveable
                     // so a rotation comes back to the tab the user was on.
-                    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+                    var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+
+                    // The local album list stopped being a tab when Today took
+                    // the front door. It is still a filter on the photo grid, so
+                    // it opens over the Photos tab rather than beside it.
+                    var showLocalAlbums by rememberSaveable { mutableStateOf(false) }
+
+                    var contactsGranted by
+                        remember { mutableStateOf(DeviceContacts.granted(this@MainActivity)) }
+                    val contactsPermissionLauncher =
+                        rememberLauncherForActivityResult(
+                            ActivityResultContracts.RequestPermission()
+                        ) { granted ->
+                            contactsGranted = granted
+                            // Syncing straight away is the point of having just
+                            // said yes; waiting for tomorrow's periodic run
+                            // would make the permission look like it did
+                            // nothing.
+                            if (granted) ContactSyncScheduler.syncNow(this@MainActivity)
+                        }
                     val onBackupQueued = {
                         if (!notificationAsked &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -133,6 +175,18 @@ class MainActivity : ComponentActivity() {
                     val signedInUserId = (state as? AppUiState.Drive)?.user?.id
                     LaunchedEffect(signedInUserId) {
                         signedInUserId?.let(gallery::onSignedInUserChanged)
+                    }
+
+                    // Scheduled once there is a session to schedule for. Both are
+                    // KEEP-policy unique work, so re-running this on every
+                    // sign-in costs nothing and a reinstall or an app update
+                    // gets the schedule back without the user doing anything.
+                    LaunchedEffect(state is AppUiState.Drive) {
+                        if (state !is AppUiState.Drive) return@LaunchedEffect
+                        OccasionScheduler.ensureDaily(this@MainActivity)
+                        if (DeviceContacts.granted(this@MainActivity)) {
+                            ContactSyncScheduler.ensurePeriodic(this@MainActivity)
+                        }
                     }
 
                     // Only ask once we are signed in: a permission dialog on top
@@ -223,7 +277,43 @@ class MainActivity : ComponentActivity() {
                                     tab = tab,
                                     onTabChange = { tab = it },
                                     outstandingCount = galleryState.outstandingCount,
-                                    home = { padding ->
+                                    today = { padding ->
+                                        val todayState by today.state.collectAsState()
+
+                                        // Read on first show rather than at
+                                        // launch, and refreshed whenever the tab
+                                        // is returned to: a birthday list that is
+                                        // a day stale is worse than no list.
+                                        LaunchedEffect(Unit) { today.refresh() }
+
+                                        TodayScreen(
+                                            state = todayState,
+                                            onOpenContact = { id ->
+                                                contacts.open(id)
+                                                tab = Tab.Contacts
+                                            },
+                                            onRefresh = today::refresh,
+                                            padding = padding,
+                                        )
+                                    },
+                                    contacts = { padding ->
+                                        val contactsState by contacts.state.collectAsState()
+
+                                        LaunchedEffect(Unit) {
+                                            if (!contactsState.loadedOnce) contacts.refresh()
+                                        }
+
+                                        ContactsScreen(
+                                            state = contactsState,
+                                            onQueryChange = contacts::search,
+                                            onOpen = contacts::open,
+                                            onLoadMore = contacts::loadMore,
+                                            onCreate = contacts::startCreate,
+                                            padding = padding,
+                                        )
+                                    },
+                                    photos = { padding ->
+                                      Box(Modifier.fillMaxSize()) {
                                         GalleryScreen(
                                             state = galleryState,
                                             onGrantPermission = {
@@ -247,6 +337,34 @@ class MainActivity : ComponentActivity() {
                                             onClearAlbum = gallery::clearAlbum,
                                             padding = padding,
                                         )
+
+                                        // Device albums lost their tab when
+                                        // Today took the front door. They are a
+                                        // filter on this grid, so the way in
+                                        // belongs on this screen — and it hides
+                                        // during a selection, where the bottom
+                                        // of the screen is already spoken for.
+                                        if (!galleryState.selectionMode &&
+                                            galleryState.permissionGranted
+                                        ) {
+                                            SmallFloatingActionButton(
+                                                onClick = { showLocalAlbums = true },
+                                                modifier =
+                                                    Modifier.align(Alignment.BottomEnd)
+                                                        .padding(
+                                                            end = 16.dp,
+                                                            bottom =
+                                                                padding.calculateBottomPadding() +
+                                                                    16.dp,
+                                                        ),
+                                            ) {
+                                                Icon(
+                                                    painterResource(R.drawable.ic_tab_albums),
+                                                    contentDescription = "Albums",
+                                                )
+                                            }
+                                        }
+                                      }
                                     },
                                     drive = { padding ->
                                         // Read on first show rather than at
@@ -283,23 +401,7 @@ class MainActivity : ComponentActivity() {
                                             padding = padding,
                                         )
                                     },
-                                    albums = { padding ->
-                                        AlbumsScreen(
-                                            albums = galleryState.albums,
-                                            loading = galleryState.albumsLoading,
-                                            // An album is a filter on the photo
-                                            // grid, so opening one has to move
-                                            // the user there — leaving them on
-                                            // this tab would apply a filter they
-                                            // cannot see.
-                                            onOpen = { album ->
-                                                gallery.openAlbum(album)
-                                                tab = Tab.Home
-                                            },
-                                            padding = padding,
-                                        )
-                                    },
-                                    profile = { padding ->
+                                    settings = { padding ->
                                         ProfileScreen(
                                             user = drive.user,
                                             summary = drive.summary,
@@ -325,6 +427,21 @@ class MainActivity : ComponentActivity() {
                                                 AppGraph.resetServerUrl(this@MainActivity)
                                                 viewModel.restore()
                                             },
+                                            contactsPermissionGranted = contactsGranted,
+                                            onGrantContacts = {
+                                                contactsPermissionLauncher.launch(
+                                                    DeviceContacts.PERMISSION
+                                                )
+                                            },
+                                            onSyncContacts = {
+                                                ContactSyncScheduler.syncNow(this@MainActivity)
+                                            },
+                                            onResyncContacts = {
+                                                ContactSyncScheduler.syncNow(
+                                                    this@MainActivity,
+                                                    force = true,
+                                                )
+                                            },
                                             padding = padding,
                                         )
                                     },
@@ -340,6 +457,77 @@ class MainActivity : ComponentActivity() {
                                         original = remoteState.original,
                                         onClose = remoteGallery::closeViewer,
                                     )
+                                }
+
+                                if (showLocalAlbums) {
+                                    BackHandler { showLocalAlbums = false }
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        AlbumsScreen(
+                                            albums = galleryState.albums,
+                                            loading = galleryState.albumsLoading,
+                                            // An album is a filter on the photo
+                                            // grid, so opening one has to close
+                                            // this and reveal the grid beneath —
+                                            // leaving it open would apply a
+                                            // filter the user cannot see.
+                                            onOpen = { album ->
+                                                gallery.openAlbum(album)
+                                                showLocalAlbums = false
+                                                tab = Tab.Photos
+                                            },
+                                            padding = PaddingValues(0.dp),
+                                        )
+                                    }
+                                }
+
+                                val contactsState by contacts.state.collectAsState()
+
+                                LaunchedEffect(contactsState.message) {
+                                    contactsState.message?.let { text ->
+                                        Toast.makeText(
+                                                this@MainActivity,
+                                                text,
+                                                Toast.LENGTH_SHORT,
+                                            )
+                                            .show()
+                                        contacts.messageShown()
+                                    }
+                                }
+
+                                // The editor wins over the detail sheet: it is
+                                // opened from it, and showing both would leave
+                                // the user editing behind a read-only copy of
+                                // what they are editing.
+                                val draft = contactsState.editing
+                                if (draft != null) {
+                                    BackHandler(onBack = contacts::cancelEdit)
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        ContactEditScreen(
+                                            draft = draft,
+                                            saving = contactsState.saving,
+                                            onChange = contacts::updateDraft,
+                                            onSave = contacts::save,
+                                            onCancel = contacts::cancelEdit,
+                                        )
+                                    }
+                                } else if (contactsState.open != null) {
+                                    BackHandler(onBack = contacts::close)
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        ContactDetailScreen(
+                                            state = contactsState,
+                                            onBack = contacts::close,
+                                            onEdit = contacts::startEdit,
+                                            onDelete = contacts::deleteOpen,
+                                            // Intents are an Activity's job, not
+                                            // a composable's — the screen says
+                                            // what it wants, this decides how.
+                                            onCall = { number -> dial(number) },
+                                            onEmail = { address -> composeEmail(address) },
+                                            onAddEntry = contacts::addLedgerEntry,
+                                            onSettleUp = contacts::settleUp,
+                                            onDeleteEntry = contacts::deleteLedgerEntry,
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -373,6 +561,30 @@ private fun ComponentActivity.playWithSystemPlayer(media: LocalMedia) {
         startActivity(intent)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "No video player installed", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * Opens the dialer with the number already in it.
+ *
+ * `ACTION_DIAL`, never `ACTION_CALL`: dialling needs no permission and leaves
+ * the last press to the user, which is the right default for a number they may
+ * have tapped by accident.
+ */
+private fun ComponentActivity.dial(number: String) {
+    try {
+        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "No dialer on this device", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** `ACTION_SENDTO` with a `mailto:` URI, so only mail apps offer to handle it. */
+private fun ComponentActivity.composeEmail(address: String) {
+    try {
+        startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + Uri.encode(address))))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "No mail app installed", Toast.LENGTH_SHORT).show()
     }
 }
 

@@ -82,6 +82,11 @@ fun ProfileScreen(
     onSignOut: () -> Unit,
     onServerUrlChange: (String) -> Unit,
     onServerUrlReset: () -> Unit,
+    /** Null while the permission has not been decided yet. */
+    contactsPermissionGranted: Boolean,
+    onGrantContacts: () -> Unit,
+    onSyncContacts: () -> Unit,
+    onResyncContacts: () -> Unit,
     padding: PaddingValues,
 ) {
     Column(
@@ -114,6 +119,13 @@ fun ProfileScreen(
             onEnabledChange = onAutoBackupEnabledChange,
             onWifiOnlyChange = onAutoBackupWifiOnlyChange,
             onFolderToggle = onAutoBackupFolderToggle,
+        )
+
+        ContactsPanel(
+            granted = contactsPermissionGranted,
+            onGrant = onGrantContacts,
+            onSync = onSyncContacts,
+            onResync = onResyncContacts,
         )
 
         Column {
@@ -359,6 +371,59 @@ private fun ServerSettings(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+/**
+ * Copying the phone's address book into Atria.
+ *
+ * Read-only, and it says so: people are reasonably suspicious of an app asking
+ * for their contacts, and "nothing is ever written back to your phone" is the
+ * fact that answers the suspicion. It is also literally true — the app holds no
+ * WRITE_CONTACTS permission, so it could not write even if it tried.
+ *
+ * "Sync now" and "Resync everything" are separate because they answer different
+ * doubts. The first is impatience; the second is "something looks wrong", and
+ * it ignores the change hashes entirely — which is the escape hatch that makes
+ * trusting those hashes safe in the first place.
+ */
+@Composable
+private fun ContactsPanel(
+    granted: Boolean,
+    onGrant: () -> Unit,
+    onSync: () -> Unit,
+    onResync: () -> Unit,
+) {
+    Column {
+        SectionLabel("Contacts")
+
+        if (!granted) {
+            Text(
+                "Atria can keep a copy of your phone's contacts, so they survive a lost " +
+                    "phone. It only ever reads them — nothing is written back.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onGrant, shape = MaterialTheme.shapes.small) {
+                Text("Allow contacts")
+            }
+            return@Column
+        }
+
+        Text(
+            "Synced once a day. Nothing is ever written back to your phone, and a contact " +
+                "you delete there stays here.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onSync, shape = MaterialTheme.shapes.small) { Text("Sync now") }
+            OutlinedButton(onClick = onResync, shape = MaterialTheme.shapes.small) {
+                Text("Resync everything")
+            }
+        }
     }
 }
 
