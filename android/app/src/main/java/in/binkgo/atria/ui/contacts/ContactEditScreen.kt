@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.binkgo.atria.contacts.ContactFieldDto
 import `in`.binkgo.atria.contacts.ContactInput
@@ -316,6 +317,17 @@ private fun PartialDateField(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        // Three inputs, one control.
+        //
+        // The three used to size themselves independently — a fixed-width day
+        // box, a month button that grew and shrank with the length of the month
+        // name, and a year field taking whatever was left — so the row changed
+        // shape when the month changed and the button sat visibly shorter than
+        // the fields beside it. Sharing one height and splitting the width by
+        // weight makes it read as a single date, and keeps it that way on a
+        // narrow phone where fixed dp widths would have overflowed.
+        val fieldHeight = 56.dp
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -330,15 +342,26 @@ private fun PartialDateField(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = MaterialTheme.shapes.small,
-                modifier = Modifier.width(88.dp),
+                modifier = Modifier.weight(1f).height(fieldHeight),
             )
 
-            Box {
+            // Widest of the three because it holds the longest content by far:
+            // "September" against two digits and four.
+            Box(Modifier.weight(2f)) {
                 OutlinedButton(
                     onClick = { menuOpen = true },
                     shape = MaterialTheme.shapes.small,
+                    // The default button height is shorter than a text field's,
+                    // which is exactly what made this row look assembled from
+                    // spare parts.
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxWidth().height(fieldHeight),
                 ) {
-                    Text(if (month == 0) "Month" else MONTH_NAMES[month - 1])
+                    Text(
+                        if (month == 0) "Month" else MONTH_NAMES[month - 1],
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     MONTH_NAMES.forEachIndexed { index, name ->
@@ -360,14 +383,17 @@ private fun PartialDateField(
                     year = it.filter { c -> c.isDigit() }.take(4)
                     emit()
                 },
-                // Named "optional" in the field itself, not in help text below
-                // it: the whole point of this control is that the year may be
-                // left out, and that has to be visible without reading.
-                label = { Text("Year (optional)") },
+                label = { Text("Year") },
+                // "Optional" moved out of the label and into the placeholder,
+                // where it is still the first thing seen — a placeholder shows
+                // precisely while the field is empty, which is the only moment
+                // the word matters — and no longer forces the narrowest column
+                // in the row to carry the longest label.
+                placeholder = { Text("optional") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 shape = MaterialTheme.shapes.small,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1.3f).height(fieldHeight),
             )
         }
 

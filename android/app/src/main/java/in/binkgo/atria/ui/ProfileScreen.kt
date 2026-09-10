@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,6 +68,19 @@ import `in`.binkgo.atria.ui.settings.serverUrlFromScan
  * four identical cards: the queue is a filled panel because it is the live one,
  * the totals are a plain list because they are facts, and the server sits in an
  * outlined box because it is the only thing here that can break the app.
+ *
+ * **Why it is grouped.** Those treatments were enough while the tab was short.
+ * It is not short any more — identity, the live queue, two auto-backup
+ * switches, a folder list, contacts, the stored totals and the server address
+ * are now one continuous scroll, and a flat scroll is only scannable while it
+ * fits on a screen. Past that, "which knob was it?" turns into reading every
+ * row in order. So the page is cut into named groups — Account, Photos &
+ * backup, Contacts, Storage, Advanced — each headed by the same [SectionLabel]
+ * the screen already used, via [SettingsGroup]. The heading carries the
+ * category, the subtitle says what lives under it, and the panels themselves
+ * keep their existing treatments: the grouping is navigation, not a new visual
+ * language, which is why nothing gained a card. Sign out stays outside the
+ * groups, at the bottom, because it is not a setting.
  */
 @Composable
 fun ProfileScreen(
@@ -95,53 +109,102 @@ fun ProfileScreen(
             .padding(padding)
             .verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
+        verticalArrangement = Arrangement.spacedBy(32.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("You", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                user?.name?.takeIf { it.isNotBlank() } ?: "Signed in",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 10.dp),
-            )
-            Text(
-                "Signed in with Telegram",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text("You", style = MaterialTheme.typography.headlineMedium)
+
+        SettingsGroup("Account", "The Telegram account this phone is signed in as.") {
+            AccountIdentity(user)
+        }
+
+        SettingsGroup(
+            "Photos & backup",
+            "What is uploading right now, and what goes up on its own.",
+        ) {
+            BackupPanel(gallery = gallery, onRetryFailed = onRetryFailed, onCancelAll = onCancelAll)
+
+            AutoBackupPanel(
+                gallery = gallery,
+                onEnabledChange = onAutoBackupEnabledChange,
+                onWifiOnlyChange = onAutoBackupWifiOnlyChange,
+                onFolderToggle = onAutoBackupFolderToggle,
             )
         }
 
-        BackupPanel(gallery = gallery, onRetryFailed = onRetryFailed, onCancelAll = onCancelAll)
-
-        AutoBackupPanel(
-            gallery = gallery,
-            onEnabledChange = onAutoBackupEnabledChange,
-            onWifiOnlyChange = onAutoBackupWifiOnlyChange,
-            onFolderToggle = onAutoBackupFolderToggle,
-        )
-
-        ContactsPanel(
-            granted = contactsPermissionGranted,
-            onGrant = onGrantContacts,
-            onSync = onSyncContacts,
-            onResync = onResyncContacts,
-        )
-
-        Column {
-            SectionLabel("In Atria")
-            FactRow("Files", summary.fileCount.toString())
-            FactRow("Stored", formatBytes(summary.totalBytes))
-            FactRow("Loaded from this device", gallery.media.size.toString())
+        SettingsGroup("Contacts", "Keeping a copy of your phone's address book in Atria.") {
+            ContactsPanel(
+                granted = contactsPermissionGranted,
+                onGrant = onGrantContacts,
+                onSync = onSyncContacts,
+                onResync = onResyncContacts,
+            )
         }
 
-        ServerSettings(
-            serverUrl = serverUrl,
-            onServerUrlChange = onServerUrlChange,
-            onServerUrlReset = onServerUrlReset,
-        )
+        SettingsGroup("Storage", "What Atria is holding for you.") {
+            Column {
+                FactRow("Files", summary.fileCount.toString())
+                FactRow("Stored", formatBytes(summary.totalBytes))
+                FactRow("Loaded from this device", gallery.media.size.toString())
+            }
+        }
+
+        SettingsGroup("Advanced", "Where this phone looks for Atria.") {
+            ServerSettings(
+                serverUrl = serverUrl,
+                onServerUrlChange = onServerUrlChange,
+                onServerUrlReset = onServerUrlReset,
+            )
+        }
 
         SignOut(onSignOut = onSignOut, outstanding = gallery.outstandingCount)
+    }
+}
+
+/**
+ * One named group of the page: the existing [SectionLabel], an optional line
+ * saying what is under it, then whatever the group holds.
+ *
+ * Deliberately not a card. The screen already distinguishes its panels by
+ * treatment — filled for the live queue, outlined for the server, bare rows for
+ * facts — and boxing each group would put a second border around borders that
+ * already mean something. A heading and space are enough to say "this is a
+ * different subject".
+ */
+@Composable
+private fun SettingsGroup(
+    title: String,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column {
+            SectionLabel(title)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        content()
+    }
+}
+
+/** Who the session belongs to. A name and how it was proved — no more. */
+@Composable
+private fun AccountIdentity(user: SignedInUser?) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            user?.name?.takeIf { it.isNotBlank() } ?: "Signed in",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            "Signed in with Telegram",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -290,7 +353,8 @@ private fun ServerSettings(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Server", style = MaterialTheme.typography.titleMedium)
+        // The group heading above already says "Advanced"; this box only has to
+        // say what the address is for.
         Text(
             // Editable rather than just displayed: the address is otherwise
             // compiled into the APK, so a tunnel URL change or a build from the
@@ -395,8 +459,6 @@ private fun ContactsPanel(
     onResync: () -> Unit,
 ) {
     Column {
-        SectionLabel("Contacts")
-
         if (!granted) {
             Text(
                 "Atria can keep a copy of your phone's contacts, so they survive a lost " +

@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -26,16 +28,21 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +81,9 @@ fun ContactDetailScreen(
     onAddEntry: (direction: String, amountMinor: Long, occurredOn: String, note: String?) -> Unit,
     onSettleUp: () -> Unit,
     onDeleteEntry: (String) -> Unit,
+    /** Opens the system image picker. The Activity owns intents; this screen never does. */
+    onPickPhoto: () -> Unit,
+    onRemovePhoto: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
 
@@ -82,12 +92,11 @@ fun ContactDetailScreen(
     var confirmingDelete by remember { mutableStateOf(false) }
 
     if (detail == null) {
-        Box(
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-        }
+        // A whole screen, not a bare spinner on a blank ground. This state is
+        // now reachable for as long as the fetch takes — the sheet opens on the
+        // tap rather than on the answer — so it needs the one control that must
+        // never be missing: the way back out of it.
+        LoadingContact(onBack = onBack)
         return
     }
 
@@ -123,13 +132,78 @@ fun ContactDetailScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ContactAvatar(
-                name = detail.displayName,
-                // The original, not the preview: this is the one place the
-                // photo is large enough for the difference to show.
-                url = if (detail.hasPhoto) photoUrl(detail.id, "original") else null,
-                size = 96.dp,
-            )
+            // The picture is its own control. There is no "change photo" button
+            // anywhere on this screen because the photo is already the biggest,
+            // most obvious target on it, and a button beside it would only be a
+            // second name for the same thing.
+            Box {
+                var photoMenuOpen by remember { mutableStateOf(false) }
+
+                Box(
+                    Modifier.clickable(enabled = !state.photoSaving) { photoMenuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ContactAvatar(
+                        name = detail.displayName,
+                        // The original, not the preview: this is the one place
+                        // the photo is large enough for the difference to show.
+                        url =
+                            if (detail.hasPhoto) {
+                                photoUrl(detail.id, "original")
+                                    .withPhotoVersion(state.photoVersion)
+                            } else {
+                                null
+                            },
+                        size = 96.dp,
+                    )
+                    if (state.photoSaving) {
+                        // Over the avatar rather than beside it: the wait is
+                        // about this picture, and the encode plus two uploads
+                        // are long enough that a tap with no answer reads as a
+                        // dead control.
+                        Box(
+                            Modifier.size(96.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                Modifier.size(24.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.inverseOnSurface,
+                            )
+                        }
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = photoMenuOpen,
+                    onDismissRequest = { photoMenuOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (detail.hasPhoto) "Change photo" else "Add photo") },
+                        onClick = {
+                            photoMenuOpen = false
+                            onPickPhoto()
+                        },
+                    )
+                    // Only offered when there is something to remove — an item
+                    // that would do nothing is worse than a shorter menu.
+                    if (detail.hasPhoto) {
+                        DropdownMenuItem(
+                            text = { Text("Remove photo") },
+                            onClick = {
+                                photoMenuOpen = false
+                                onRemovePhoto()
+                            },
+                            colors =
+                                MenuDefaults.itemColors(
+                                    textColor = MaterialTheme.colorScheme.error
+                                ),
+                        )
+                    }
+                }
+            }
             Text(
                 detail.displayName,
                 style = MaterialTheme.typography.headlineSmall,
@@ -242,6 +316,28 @@ fun ContactDetailScreen(
     }
 }
 
+/** The detail screen with nothing in it yet — same chrome, so nothing jumps on arrival. */
+@Composable
+private fun LoadingContact(onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.systemBars)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Filled.Close, contentDescription = "Close")
+            }
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+    }
+}
+
 /**
  * Money owed, in either direction.
  *
@@ -258,6 +354,7 @@ private fun UdharSection(
 ) {
     val ledger = state.ledger
     var adding by remember { mutableStateOf(false) }
+    var confirmingEntry by remember { mutableStateOf<LedgerEntry?>(null) }
 
     SectionHeading("Udhar")
 
@@ -272,6 +369,23 @@ private fun UdharSection(
     }
 
     val balance = ledger.balanceMinor
+
+    // The form closes on the entry actually landing, not on the tap.
+    //
+    // The view model appends the saved entry the moment the server accepts it,
+    // so a growing list is the one signal that means "it worked" — and a failed
+    // save leaves the form open with everything still typed into it, which is
+    // the whole reason not to close on submit.
+    var entriesAtSubmit by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(ledger.entries.size, state.ledgerSaving) {
+        val before = entriesAtSubmit ?: return@LaunchedEffect
+        if (ledger.entries.size > before) {
+            adding = false
+            entriesAtSubmit = null
+        } else if (!state.ledgerSaving) {
+            entriesAtSubmit = null
+        }
+    }
 
     Column(
         Modifier.fillMaxWidth()
@@ -309,13 +423,29 @@ private fun UdharSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 4.dp),
         ) {
-            Button(onClick = { adding = !adding }, shape = MaterialTheme.shapes.small) {
+            Button(
+                onClick = { adding = !adding },
+                enabled = !state.ledgerSaving,
+                shape = MaterialTheme.shapes.small,
+            ) {
                 Text(if (adding) "Cancel" else "Add entry")
             }
             // Hidden at zero: there is nothing to settle, and a live button
             // that does nothing is worse than no button.
             if (balance != 0L) {
-                OutlinedButton(onClick = onSettleUp, shape = MaterialTheme.shapes.small) {
+                OutlinedButton(
+                    onClick = onSettleUp,
+                    enabled = !state.ledgerSaving,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    if (state.ledgerSaving && !adding) {
+                        CircularProgressIndicator(
+                            Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = LocalContentColor.current,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
                     Text("Settle up")
                 }
             }
@@ -324,8 +454,9 @@ private fun UdharSection(
         if (adding) {
             AddEntryForm(
                 currency = ledger.currency,
+                saving = state.ledgerSaving,
                 onSubmit = { direction, amountMinor, occurredOn, note ->
-                    adding = false
+                    entriesAtSubmit = ledger.entries.size
                     onAddEntry(direction, amountMinor, occurredOn, note)
                 },
             )
@@ -341,9 +472,48 @@ private fun UdharSection(
         } else {
             Spacer(Modifier.height(2.dp))
             ledger.entries.forEach { entry ->
-                LedgerRow(entry = entry, onDelete = { onDeleteEntry(entry.id) })
+                LedgerRow(entry = entry, onDelete = { confirmingEntry = entry })
             }
         }
+    }
+
+    // Confirmed for the same reason deleting the contact is: this is money, the
+    // balance above moves the instant it goes, and there is no undo. The row's
+    // delete is a small icon inside a scrolling list, which is exactly the kind
+    // of target a thumb finds by accident.
+    confirmingEntry?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { confirmingEntry = null },
+            title = {
+                Text("Delete ${Money.format(entry.amountMinor, entry.currency)}?")
+            },
+            text = {
+                Text(
+                    if (entry.direction == "lent") {
+                        "This entry says you lent it. Removing it lowers what you are owed."
+                    } else {
+                        "This entry says you borrowed it. Removing it lowers what you owe."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmingEntry = null
+                        onDeleteEntry(entry.id)
+                    },
+                    colors =
+                        ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingEntry = null }) { Text("Keep") }
+            },
+        )
     }
 }
 
@@ -396,6 +566,8 @@ private fun LedgerRow(entry: LedgerEntry, onDelete: () -> Unit) {
 @Composable
 private fun AddEntryForm(
     currency: String,
+    /** The write is in flight. The form stays put and the button says so. */
+    saving: Boolean,
     onSubmit: (direction: String, amountMinor: Long, occurredOn: String, note: String?) -> Unit,
 ) {
     var amount by remember { mutableStateOf("") }
@@ -471,9 +643,20 @@ private fun AddEntryForm(
                         )
                 }
             },
+            enabled = !saving,
             shape = MaterialTheme.shapes.small,
         ) {
-            Text("Save entry")
+            if (saving) {
+                CircularProgressIndicator(
+                    Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    // Otherwise it draws in `primary` on top of a `primary`
+                    // button and is simply not there.
+                    color = LocalContentColor.current,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(if (saving) "Saving…" else "Save entry")
         }
     }
 }

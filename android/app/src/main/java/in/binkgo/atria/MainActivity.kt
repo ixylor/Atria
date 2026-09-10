@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
@@ -58,8 +59,6 @@ import `in`.binkgo.atria.ui.AppUiState
 import `in`.binkgo.atria.ui.AppViewModel
 import `in`.binkgo.atria.ui.HomeShell
 import `in`.binkgo.atria.ui.Tab
-import `in`.binkgo.atria.ui.albums.AlbumsScreen
-import `in`.binkgo.atria.ui.drive.DriveAlbumsViewModel
 import `in`.binkgo.atria.ui.drive.DriveTab
 import `in`.binkgo.atria.ui.drive.RemoteGalleryViewModel
 import `in`.binkgo.atria.ui.drive.RemoteViewer
@@ -76,7 +75,6 @@ class MainActivity : ComponentActivity() {
     private val gallery: GalleryViewModel by viewModels()
     private val onboarding: OnboardingViewModel by viewModels()
     private val remoteGallery: RemoteGalleryViewModel by viewModels()
-    private val driveAlbums: DriveAlbumsViewModel by viewModels()
     private val contacts: ContactsViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
 
@@ -90,24 +88,6 @@ class MainActivity : ComponentActivity() {
                 val link by viewModel.openLink.collectAsState()
                 val galleryState by gallery.state.collectAsState()
                 val remoteState by remoteGallery.state.collectAsState()
-                val albumsState by driveAlbums.state.collectAsState()
-
-                // Handing a link to the share sheet is an Activity's job,
-                // not a view model's. The state field is cleared as soon as
-                // it is consumed, so a rotation cannot fire the sheet twice.
-                LaunchedEffect(albumsState.linkToShare) {
-                    albumsState.linkToShare?.let { link ->
-                        shareLink(link)
-                        driveAlbums.linkShared()
-                    }
-                }
-
-                LaunchedEffect(albumsState.message) {
-                    albumsState.message?.let { text ->
-                        Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
-                        driveAlbums.messageShown()
-                    }
-                }
 
                 // The viewer paints the whole window black, status bar
                 // included, so its icons have to be light there whatever the
@@ -142,9 +122,10 @@ class MainActivity : ComponentActivity() {
                     // denied, and this one cannot be asked for twice.
                     var notificationAsked by rememberSaveable { mutableStateOf(false) }
 
-                    // Hoisted out of HomeShell because opening an album has to
-                    // set the filter and move tabs together. rememberSaveable
-                    // so a rotation comes back to the tab the user was on.
+                    // Hoisted out of HomeShell so anything that has to move the
+                    // user between tabs can — opening a contact from Today,
+                    // for one. rememberSaveable so a rotation comes back to the
+                    // tab the user was on.
                     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
 
                     // The phone's photo grid has no tab any more. It opens from
@@ -152,9 +133,6 @@ class MainActivity : ComponentActivity() {
                     // rather than occupying the bar all day.
                     var showBackupPicker by rememberSaveable { mutableStateOf(false) }
 
-                    // Device albums are a filter on that grid, so they open over
-                    // it rather than beside it.
-                    var showLocalAlbums by rememberSaveable { mutableStateOf(false) }
 
                     var contactsGranted by
                         remember { mutableStateOf(DeviceContacts.granted(this@MainActivity)) }
@@ -168,6 +146,18 @@ class MainActivity : ComponentActivity() {
                             // would make the permission look like it did
                             // nothing.
                             if (granted) ContactSyncScheduler.syncNow(this@MainActivity)
+                        }
+
+                    // Photo Picker rather than a storage permission: it hands
+                    // back one image the app is granted access to, so setting a
+                    // contact's picture never needs READ_MEDIA_IMAGES. On older
+                    // versions the launcher falls back to a document picker,
+                    // which behaves the same way from here.
+                    val photoPickerLauncher =
+                        rememberLauncherForActivityResult(
+                            ActivityResultContracts.PickVisualMedia()
+                        ) { uri ->
+                            uri?.let(contacts::setPhoto)
                         }
 
                     // Picking one contact needs no permission of its own: the
@@ -347,35 +337,8 @@ class MainActivity : ComponentActivity() {
                                         Box(Modifier.fillMaxSize()) {
                                             DriveTab(
                                                 gallery = remoteState,
-                                                albums = albumsState,
                                                 onLoadMore = remoteGallery::loadMore,
                                                 onOpenPhoto = remoteGallery::open,
-                                                onStartSelecting =
-                                                    remoteGallery::startSelecting,
-                                                onClearSelection =
-                                                    remoteGallery::clearSelection,
-                                                onCreateAlbum = { name ->
-                                                    driveAlbums.createFromSelection(
-                                                        name = name,
-                                                        nodeIds =
-                                                            remoteState.selected
-                                                                .orEmpty()
-                                                                .toList(),
-                                                        onCreated =
-                                                            remoteGallery::clearSelection,
-                                                    )
-                                                },
-                                                onRefreshAlbums = driveAlbums::refresh,
-                                                onOpenAlbum = driveAlbums::open,
-                                                onCloseAlbum = driveAlbums::closeAlbum,
-                                                onCreateLink = driveAlbums::createPublicLink,
-                                                onShareTelegram =
-                                                    driveAlbums::shareWithTelegram,
-                                                onShareExisting =
-                                                    driveAlbums::shareExistingLink,
-                                                onRevoke = driveAlbums::revoke,
-                                                onDeleteAlbum =
-                                                    driveAlbums::deleteOpenAlbum,
                                                 padding = padding,
                                             )
 
@@ -508,54 +471,20 @@ class MainActivity : ComponentActivity() {
                                             if (!galleryState.selectionMode &&
                                                 galleryState.permissionGranted
                                             ) {
-                                                Row(
-                                                    Modifier.align(Alignment.BottomEnd)
-                                                        .navigationBarsPadding()
-                                                        .padding(16.dp),
-                                                    horizontalArrangement =
-                                                        Arrangement.spacedBy(12.dp),
+                                                SmallFloatingActionButton(
+                                                    onClick = { showBackupPicker = false },
+                                                    modifier =
+                                                        Modifier.align(Alignment.BottomEnd)
+                                                            .navigationBarsPadding()
+                                                            .padding(16.dp),
                                                 ) {
-                                                    SmallFloatingActionButton(
-                                                        onClick = { showLocalAlbums = true }
-                                                    ) {
-                                                        Icon(
-                                                            painterResource(
-                                                                R.drawable.ic_tab_albums
-                                                            ),
-                                                            contentDescription = "Albums",
-                                                        )
-                                                    }
-                                                    SmallFloatingActionButton(
-                                                        onClick = { showBackupPicker = false }
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Filled.Close,
-                                                            contentDescription = "Done",
-                                                        )
-                                                    }
+                                                    Icon(
+                                                        Icons.Filled.Close,
+                                                        contentDescription = "Done",
+                                                    )
                                                 }
                                             }
                                         }
-                                    }
-                                }
-
-                                if (showLocalAlbums) {
-                                    BackHandler { showLocalAlbums = false }
-                                    Surface(color = MaterialTheme.colorScheme.background) {
-                                        AlbumsScreen(
-                                            albums = galleryState.albums,
-                                            loading = galleryState.albumsLoading,
-                                            // An album is a filter on the photo
-                                            // grid, so opening one has to close
-                                            // this and reveal the grid beneath —
-                                            // leaving it open would apply a
-                                            // filter the user cannot see.
-                                            onOpen = { album ->
-                                                gallery.openAlbum(album)
-                                                showLocalAlbums = false
-                                            },
-                                            padding = PaddingValues(0.dp),
-                                        )
                                     }
                                 }
 
@@ -605,6 +534,15 @@ class MainActivity : ComponentActivity() {
                                             onAddEntry = contacts::addLedgerEntry,
                                             onSettleUp = contacts::settleUp,
                                             onDeleteEntry = contacts::deleteLedgerEntry,
+                                            onPickPhoto = {
+                                                photoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(
+                                                        ActivityResultContracts.PickVisualMedia
+                                                            .ImageOnly
+                                                    )
+                                                )
+                                            },
+                                            onRemovePhoto = contacts::removePhoto,
                                         )
                                     }
                                 }
@@ -667,19 +605,3 @@ private fun ComponentActivity.composeEmail(address: String) {
     }
 }
 
-/**
- * Offers a share link to whatever the user shares with.
- *
- * `ACTION_SEND` with a chooser rather than copying to the clipboard: the
- * point of making a link is to send it to someone, and a clipboard copy makes
- * the user find the app themselves. The chooser is explicit so a previously
- * chosen default cannot swallow the link silently.
- */
-private fun ComponentActivity.shareLink(link: String) {
-    val intent =
-        Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, link)
-        }
-    startActivity(Intent.createChooser(intent, "Share album"))
-}

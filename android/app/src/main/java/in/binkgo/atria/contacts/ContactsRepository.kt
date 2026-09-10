@@ -134,10 +134,10 @@ private data class SyncResultBody(val created: Int = 0, val updated: Int = 0, va
 /**
  * Contacts, over the same endpoints the web uses.
  *
- * Every method answers null (or false) on failure rather than throwing, for the
- * reason `AlbumsRepository` does: the screens above have to keep "could not
- * reach your server" distinguishable from "you have no contacts", or an outage
- * reads as an emptied address book.
+ * Every method answers null (or false) on failure rather than throwing, which
+ * is the convention across this app's repositories: the screens above have to
+ * keep "could not reach your server" distinguishable from "you have no
+ * contacts", or an outage reads as an emptied address book.
  */
 class ContactsRepository(private val api: ApiClient) {
     private val json = Json {

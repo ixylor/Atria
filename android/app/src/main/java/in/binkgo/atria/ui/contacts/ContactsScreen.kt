@@ -22,11 +22,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +37,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -155,6 +157,8 @@ fun ContactsScreen(
                             ContactRow(
                                 contact = contact,
                                 photoUrl = photoUrl,
+                                photoVersion = state.photoVersion,
+                                opening = state.openingId == contact.id,
                                 onOpen = { onOpen(contact.id) },
                             )
                         }
@@ -176,26 +180,42 @@ fun ContactsScreen(
             }
         }
 
-        Row(
-            Modifier.align(Alignment.BottomEnd).padding(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Importing one person is the smaller of the two actions and gets
-            // the smaller button. It is offered separately from the address-book
-            // sync in Settings on purpose: the picker grants access to just the
-            // contact chosen, so this works for someone who will not hand over
-            // the whole book.
-            SmallFloatingActionButton(
-                onClick = onImport,
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        // One button, two ways to end up with a new person.
+        //
+        // A second floating button beside this one spent a permanent corner of
+        // every screen on the rarer of the two actions, and read as an unrelated
+        // control rather than as the other half of "add someone". Both are the
+        // same intent, so they share the same target and the choice is made
+        // after the tap.
+        Box(Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
+            var menuOpen by remember { mutableStateOf(false) }
+
+            FloatingActionButton(
+                onClick = { menuOpen = true },
+                shape = MaterialTheme.shapes.large,
             ) {
-                Icon(Icons.Filled.Person, contentDescription = "Import a contact from this phone")
+                Icon(Icons.Filled.Add, contentDescription = "Add a contact")
             }
 
-            FloatingActionButton(onClick = onCreate, shape = MaterialTheme.shapes.large) {
-                Icon(Icons.Filled.Add, contentDescription = "Add a contact")
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text("New contact") },
+                    onClick = {
+                        menuOpen = false
+                        onCreate()
+                    },
+                )
+                // Offered separately from the address-book sync in Settings on
+                // purpose: the picker grants access to just the contact chosen,
+                // so this works for someone who will not hand over the whole
+                // book.
+                DropdownMenuItem(
+                    text = { Text("Import from phone") },
+                    onClick = {
+                        menuOpen = false
+                        onImport()
+                    },
+                )
             }
         }
     }
@@ -212,16 +232,29 @@ fun ContactsScreen(
 private fun ContactRow(
     contact: ContactSummary,
     photoUrl: (String, String) -> String,
+    photoVersion: Int,
+    /** This row's contact is being fetched. Says so, and stops a second tap. */
+    opening: Boolean,
     onOpen: () -> Unit,
 ) {
-    Column(Modifier.clickable(onClick = onOpen)) {
+    Column(
+        // Not merely disabled-looking: a second tap during the fetch used to
+        // start a second one, and the guard belongs on the thing being tapped
+        // as well as in the view model.
+        if (opening) Modifier else Modifier.clickable(onClick = onOpen)
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ContactAvatar(
                 name = contact.displayName,
-                url = if (contact.hasPhoto) photoUrl(contact.id, "preview") else null,
+                url =
+                    if (contact.hasPhoto) {
+                        photoUrl(contact.id, "preview").withPhotoVersion(photoVersion)
+                    } else {
+                        null
+                    },
                 size = 44.dp,
             )
             Spacer(Modifier.width(14.dp))
@@ -243,6 +276,10 @@ private fun ContactRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (opening) {
+                Spacer(Modifier.width(12.dp))
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             }
         }
         HorizontalDivider(
@@ -293,6 +330,20 @@ internal fun rememberContactPhotoUrl(): (String, String) -> String {
     val repository = remember(context) { ContactsRepository(AppGraph.api(context)) }
     return remember(repository) { { id, variant -> repository.photoUrl(id, variant) } }
 }
+
+/**
+ * Makes a changed picture a changed URL.
+ *
+ * A contact's photo URL is derived from its id, so replacing the image does not
+ * move it, and Coil — correctly, by its own rules — goes on serving the bitmap
+ * it already has. [ContactsUiState.photoVersion] is the only thing that moves
+ * when the picture does, so it is what the cache gets to key on.
+ *
+ * Appended with `&`, not `?`: [ContactsRepository.photoUrl] already carries a
+ * `?variant=` query, and a second `?` would make the whole thing a URL the
+ * server reads the variant out of wrong.
+ */
+internal fun String.withPhotoVersion(version: Int): String = "$this&v=$version"
 
 /**
  * A face when there is one, initials when there is not.
