@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "vDrive"
+rootProject.name = "Atria"
 include(":app")
  

@@ -14,14 +14,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -140,9 +147,13 @@ class MainActivity : ComponentActivity() {
                     // so a rotation comes back to the tab the user was on.
                     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
 
-                    // The local album list stopped being a tab when Today took
-                    // the front door. It is still a filter on the photo grid, so
-                    // it opens over the Photos tab rather than beside it.
+                    // The phone's photo grid has no tab any more. It opens from
+                    // Atria, at the moment the user wants to send something,
+                    // rather than occupying the bar all day.
+                    var showBackupPicker by rememberSaveable { mutableStateOf(false) }
+
+                    // Device albums are a filter on that grid, so they open over
+                    // it rather than beside it.
                     var showLocalAlbums by rememberSaveable { mutableStateOf(false) }
 
                     var contactsGranted by
@@ -157,6 +168,16 @@ class MainActivity : ComponentActivity() {
                             // would make the permission look like it did
                             // nothing.
                             if (granted) ContactSyncScheduler.syncNow(this@MainActivity)
+                        }
+
+                    // Picking one contact needs no permission of its own: the
+                    // picker returns a URI the app is granted access to, and
+                    // only for that contact. Someone unwilling to hand over the
+                    // whole address book can still import people one at a time.
+                    val contactPickerLauncher =
+                        rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) {
+                            uri ->
+                            uri?.let(contacts::importFromDevice)
                         }
                     val onBackupQueued = {
                         if (!notificationAsked &&
@@ -309,62 +330,9 @@ class MainActivity : ComponentActivity() {
                                             onOpen = contacts::open,
                                             onLoadMore = contacts::loadMore,
                                             onCreate = contacts::startCreate,
+                                            onImport = { contactPickerLauncher.launch(null) },
                                             padding = padding,
                                         )
-                                    },
-                                    photos = { padding ->
-                                      Box(Modifier.fillMaxSize()) {
-                                        GalleryScreen(
-                                            state = galleryState,
-                                            onGrantPermission = {
-                                                permissionLauncher.launch(
-                                                    MediaPermissions.required()
-                                                )
-                                            },
-                                            onLoadMore = gallery::loadMore,
-                                            onBackUp = { media ->
-                                                onBackupQueued()
-                                                gallery.backUp(media)
-                                            },
-                                            onToggleSelection = gallery::toggleSelection,
-                                            onToggleDay = gallery::toggleDay,
-                                            onClearSelection = gallery::clearSelection,
-                                            onBackUpSelected = {
-                                                onBackupQueued()
-                                                gallery.backUpSelected()
-                                            },
-                                            onOpen = gallery::open,
-                                            onClearAlbum = gallery::clearAlbum,
-                                            padding = padding,
-                                        )
-
-                                        // Device albums lost their tab when
-                                        // Today took the front door. They are a
-                                        // filter on this grid, so the way in
-                                        // belongs on this screen — and it hides
-                                        // during a selection, where the bottom
-                                        // of the screen is already spoken for.
-                                        if (!galleryState.selectionMode &&
-                                            galleryState.permissionGranted
-                                        ) {
-                                            SmallFloatingActionButton(
-                                                onClick = { showLocalAlbums = true },
-                                                modifier =
-                                                    Modifier.align(Alignment.BottomEnd)
-                                                        .padding(
-                                                            end = 16.dp,
-                                                            bottom =
-                                                                padding.calculateBottomPadding() +
-                                                                    16.dp,
-                                                        ),
-                                            ) {
-                                                Icon(
-                                                    painterResource(R.drawable.ic_tab_albums),
-                                                    contentDescription = "Albums",
-                                                )
-                                            }
-                                        }
-                                      }
                                     },
                                     drive = { padding ->
                                         // Read on first show rather than at
@@ -375,31 +343,73 @@ class MainActivity : ComponentActivity() {
                                         LaunchedEffect(Unit) {
                                             if (!remoteState.loadedOnce) remoteGallery.refresh()
                                         }
-                                        DriveTab(
-                                            gallery = remoteState,
-                                            albums = albumsState,
-                                            onLoadMore = remoteGallery::loadMore,
-                                            onOpenPhoto = remoteGallery::open,
-                                            onStartSelecting = remoteGallery::startSelecting,
-                                            onClearSelection = remoteGallery::clearSelection,
-                                            onCreateAlbum = { name ->
-                                                driveAlbums.createFromSelection(
-                                                    name = name,
-                                                    nodeIds =
-                                                        remoteState.selected.orEmpty().toList(),
-                                                    onCreated = remoteGallery::clearSelection,
+
+                                        Box(Modifier.fillMaxSize()) {
+                                            DriveTab(
+                                                gallery = remoteState,
+                                                albums = albumsState,
+                                                onLoadMore = remoteGallery::loadMore,
+                                                onOpenPhoto = remoteGallery::open,
+                                                onStartSelecting =
+                                                    remoteGallery::startSelecting,
+                                                onClearSelection =
+                                                    remoteGallery::clearSelection,
+                                                onCreateAlbum = { name ->
+                                                    driveAlbums.createFromSelection(
+                                                        name = name,
+                                                        nodeIds =
+                                                            remoteState.selected
+                                                                .orEmpty()
+                                                                .toList(),
+                                                        onCreated =
+                                                            remoteGallery::clearSelection,
+                                                    )
+                                                },
+                                                onRefreshAlbums = driveAlbums::refresh,
+                                                onOpenAlbum = driveAlbums::open,
+                                                onCloseAlbum = driveAlbums::closeAlbum,
+                                                onCreateLink = driveAlbums::createPublicLink,
+                                                onShareTelegram =
+                                                    driveAlbums::shareWithTelegram,
+                                                onShareExisting =
+                                                    driveAlbums::shareExistingLink,
+                                                onRevoke = driveAlbums::revoke,
+                                                onDeleteAlbum =
+                                                    driveAlbums::deleteOpenAlbum,
+                                                padding = padding,
+                                            )
+
+                                            // The way to put something new in
+                                            // Atria. The phone's photo grid is
+                                            // no longer a place you browse, so
+                                            // it opens from here — at the
+                                            // moment you actually want to send
+                                            // something — rather than sitting
+                                            // in the tab bar all day.
+                                            if (remoteState.selected == null) {
+                                                ExtendedFloatingActionButton(
+                                                    onClick = { showBackupPicker = true },
+                                                    icon = {
+                                                        Icon(
+                                                            painterResource(
+                                                                R.drawable.ic_backup
+                                                            ),
+                                                            contentDescription = null,
+                                                        )
+                                                    },
+                                                    text = { Text("Back up photos") },
+                                                    modifier =
+                                                        Modifier.align(Alignment.BottomEnd)
+                                                            .padding(
+                                                                end = 16.dp,
+                                                                bottom =
+                                                                    padding
+                                                                        .calculateBottomPadding() +
+                                                                        16.dp,
+                                                            ),
                                                 )
-                                            },
-                                            onRefreshAlbums = driveAlbums::refresh,
-                                            onOpenAlbum = driveAlbums::open,
-                                            onCloseAlbum = driveAlbums::closeAlbum,
-                                            onCreateLink = driveAlbums::createPublicLink,
-                                            onShareTelegram = driveAlbums::shareWithTelegram,
-                                            onShareExisting = driveAlbums::shareExistingLink,
-                                            onRevoke = driveAlbums::revoke,
-                                            onDeleteAlbum = driveAlbums::deleteOpenAlbum,
-                                            padding = padding,
-                                        )
+                                            }
+                                        }
                                     },
                                     settings = { padding ->
                                         ProfileScreen(
@@ -459,6 +469,76 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
+                                // The phone's photo grid, opened from Atria to
+                                // choose what to send. Full screen and over the
+                                // shell: picking photos is one job, and tabs
+                                // offering to go elsewhere mid-selection only
+                                // invite losing the selection.
+                                if (showBackupPicker) {
+                                    BackHandler {
+                                        if (galleryState.selectionMode) gallery.clearSelection()
+                                        else showBackupPicker = false
+                                    }
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        Box(Modifier.fillMaxSize()) {
+                                            GalleryScreen(
+                                                state = galleryState,
+                                                onGrantPermission = {
+                                                    permissionLauncher.launch(
+                                                        MediaPermissions.required()
+                                                    )
+                                                },
+                                                onLoadMore = gallery::loadMore,
+                                                onBackUp = { media ->
+                                                    onBackupQueued()
+                                                    gallery.backUp(media)
+                                                },
+                                                onToggleSelection = gallery::toggleSelection,
+                                                onToggleDay = gallery::toggleDay,
+                                                onClearSelection = gallery::clearSelection,
+                                                onBackUpSelected = {
+                                                    onBackupQueued()
+                                                    gallery.backUpSelected()
+                                                },
+                                                onOpen = gallery::open,
+                                                onClearAlbum = gallery::clearAlbum,
+                                                padding = PaddingValues(0.dp),
+                                            )
+
+                                            if (!galleryState.selectionMode &&
+                                                galleryState.permissionGranted
+                                            ) {
+                                                Row(
+                                                    Modifier.align(Alignment.BottomEnd)
+                                                        .navigationBarsPadding()
+                                                        .padding(16.dp),
+                                                    horizontalArrangement =
+                                                        Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    SmallFloatingActionButton(
+                                                        onClick = { showLocalAlbums = true }
+                                                    ) {
+                                                        Icon(
+                                                            painterResource(
+                                                                R.drawable.ic_tab_albums
+                                                            ),
+                                                            contentDescription = "Albums",
+                                                        )
+                                                    }
+                                                    SmallFloatingActionButton(
+                                                        onClick = { showBackupPicker = false }
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Filled.Close,
+                                                            contentDescription = "Done",
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 if (showLocalAlbums) {
                                     BackHandler { showLocalAlbums = false }
                                     Surface(color = MaterialTheme.colorScheme.background) {
@@ -473,7 +553,6 @@ class MainActivity : ComponentActivity() {
                                             onOpen = { album ->
                                                 gallery.openAlbum(album)
                                                 showLocalAlbums = false
-                                                tab = Tab.Photos
                                             },
                                             padding = PaddingValues(0.dp),
                                         )

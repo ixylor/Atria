@@ -2,6 +2,8 @@ package `in`.binkgo.atria.contacts
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
+import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds
 import androidx.core.content.ContextCompat
@@ -99,94 +101,145 @@ object DeviceContacts {
                     null,
                 )
                 ?.use { cursor ->
-                    val lookupKey = cursor.getColumnIndexOrThrow(ContactsContract.Data.LOOKUP_KEY)
-                    val mimeType = cursor.getColumnIndexOrThrow(ContactsContract.Data.MIMETYPE)
-                    val displayName =
-                        cursor.getColumnIndexOrThrow(ContactsContract.Data.DISPLAY_NAME_PRIMARY)
-                    val photoId = cursor.getColumnIndexOrThrow(ContactsContract.Data.PHOTO_ID)
-                    val photoUri = cursor.getColumnIndexOrThrow(ContactsContract.Data.PHOTO_URI)
-                    val data1 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA1)
-                    val data2 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA2)
-                    val data3 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA3)
-                    val data4 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA4)
-                    val data5 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA5)
-                    val data6 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA6)
-
-                    while (cursor.moveToNext()) {
-                        val key = cursor.getString(lookupKey) ?: continue
-                        val builder =
-                            builders.getOrPut(key) {
-                                Builder(sourceKey = "$deviceId:$key").also {
-                                    it.displayName = cursor.getString(displayName)
-                                    it.photoFingerprint =
-                                        cursor.getString(photoId)?.takeIf { id -> id != "0" }
-                                    it.photoUri = cursor.getString(photoUri)
-                                }
-                            }
-
-                        when (cursor.getString(mimeType)) {
-                            CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE -> {
-                                builder.givenName = cursor.getString(data2)
-                                builder.familyName = cursor.getString(data3)
-                                builder.prefix = cursor.getString(data4)
-                                builder.middleName = cursor.getString(data5)
-                                builder.suffix = cursor.getString(data6)
-                            }
-
-                            CommonDataKinds.Nickname.CONTENT_ITEM_TYPE ->
-                                builder.nickname = cursor.getString(data1)
-
-                            CommonDataKinds.Organization.CONTENT_ITEM_TYPE -> {
-                                builder.organization = cursor.getString(data1)
-                                builder.jobTitle = cursor.getString(data4)
-                                builder.department = cursor.getString(data5)
-                            }
-
-                            CommonDataKinds.Note.CONTENT_ITEM_TYPE ->
-                                builder.notes = cursor.getString(data1)
-
-                            CommonDataKinds.Phone.CONTENT_ITEM_TYPE ->
-                                builder.field(
-                                    "phone",
-                                    phoneLabel(cursor.getInt(data2), cursor.getString(data3)),
-                                    cursor.getString(data1),
-                                )
-
-                            CommonDataKinds.Email.CONTENT_ITEM_TYPE ->
-                                builder.field(
-                                    "email",
-                                    emailLabel(cursor.getInt(data2), cursor.getString(data3)),
-                                    cursor.getString(data1),
-                                )
-
-                            CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE ->
-                                builder.field(
-                                    "address",
-                                    cursor.getString(data3),
-                                    cursor.getString(data1),
-                                )
-
-                            CommonDataKinds.Website.CONTENT_ITEM_TYPE ->
-                                builder.field("url", null, cursor.getString(data1))
-
-                            CommonDataKinds.Im.CONTENT_ITEM_TYPE ->
-                                builder.field("im", cursor.getString(data5), cursor.getString(data1))
-
-                            CommonDataKinds.Relation.CONTENT_ITEM_TYPE ->
-                                builder.field(
-                                    "relation",
-                                    cursor.getString(data3),
-                                    cursor.getString(data1),
-                                )
-
-                            CommonDataKinds.Event.CONTENT_ITEM_TYPE ->
-                                builder.event(cursor.getInt(data2), cursor.getString(data1), cursor.getString(data3))
-                        }
+                    consume(cursor) { key ->
+                        builders.getOrPut(key) { Builder(sourceKey = "$deviceId:$key") }
                     }
                 }
 
             builders.values.mapNotNull { it.build() }
         }
+
+    /**
+     * One contact, chosen by the user from the system picker.
+     *
+     * Separate from [read] for one reason worth the duplication: the picker
+     * grants read access to the contact it returns, so importing a single
+     * person needs no `READ_CONTACTS` permission at all. Someone unwilling to
+     * hand over their whole address book can still copy in the few people they
+     * care about.
+     *
+     * [contactUri] is what `ActivityResultContracts.PickContact` hands back — a
+     * `Contacts` row rather than a `Data` row, so the lookup key is read from it
+     * first and the fields are then queried by that key.
+     */
+    suspend fun readOne(context: Context, contactUri: Uri, deviceId: String): DeviceContact? =
+        withContext(Dispatchers.IO) {
+            val lookupKey =
+                context.contentResolver
+                    .query(
+                        contactUri,
+                        arrayOf(ContactsContract.Contacts.LOOKUP_KEY),
+                        null,
+                        null,
+                        null,
+                    )
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                    ?: return@withContext null
+
+            val builder = Builder(sourceKey = "$deviceId:$lookupKey")
+
+            context.contentResolver
+                .query(
+                    ContactsContract.Data.CONTENT_URI,
+                    DATA_PROJECTION,
+                    "${ContactsContract.Data.LOOKUP_KEY} = ?",
+                    arrayOf(lookupKey),
+                    null,
+                )
+                ?.use { cursor -> consume(cursor) { builder } }
+
+            builder.build()
+        }
+
+    /**
+     * Walks a `Data` cursor into builders.
+     *
+     * [builderFor] maps a lookup key to the builder that should receive the row,
+     * which is the only thing that differs between reading the whole book and
+     * reading one contact — so the mime-type dispatch below exists once rather
+     * than twice, and the two paths cannot drift into disagreeing about what a
+     * contact is.
+     */
+    private fun consume(cursor: Cursor, builderFor: (String) -> Builder?) {
+        val lookupKey = cursor.getColumnIndexOrThrow(ContactsContract.Data.LOOKUP_KEY)
+        val mimeType = cursor.getColumnIndexOrThrow(ContactsContract.Data.MIMETYPE)
+        val displayName = cursor.getColumnIndexOrThrow(ContactsContract.Data.DISPLAY_NAME_PRIMARY)
+        val photoId = cursor.getColumnIndexOrThrow(ContactsContract.Data.PHOTO_ID)
+        val photoUri = cursor.getColumnIndexOrThrow(ContactsContract.Data.PHOTO_URI)
+        val data1 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA1)
+        val data2 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA2)
+        val data3 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA3)
+        val data4 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA4)
+        val data5 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA5)
+        val data6 = cursor.getColumnIndexOrThrow(ContactsContract.Data.DATA6)
+
+        while (cursor.moveToNext()) {
+            val key = cursor.getString(lookupKey) ?: continue
+            val builder = builderFor(key) ?: continue
+
+            // Carried on every row of a contact, so the first row that has them
+            // wins and later rows do not overwrite with a null.
+            if (builder.displayName == null) builder.displayName = cursor.getString(displayName)
+            if (builder.photoFingerprint == null) {
+                builder.photoFingerprint = cursor.getString(photoId)?.takeIf { it != "0" }
+            }
+            if (builder.photoUri == null) builder.photoUri = cursor.getString(photoUri)
+
+            when (cursor.getString(mimeType)) {
+                CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE -> {
+                    builder.givenName = cursor.getString(data2)
+                    builder.familyName = cursor.getString(data3)
+                    builder.prefix = cursor.getString(data4)
+                    builder.middleName = cursor.getString(data5)
+                    builder.suffix = cursor.getString(data6)
+                }
+
+                CommonDataKinds.Nickname.CONTENT_ITEM_TYPE ->
+                    builder.nickname = cursor.getString(data1)
+
+                CommonDataKinds.Organization.CONTENT_ITEM_TYPE -> {
+                    builder.organization = cursor.getString(data1)
+                    builder.jobTitle = cursor.getString(data4)
+                    builder.department = cursor.getString(data5)
+                }
+
+                CommonDataKinds.Note.CONTENT_ITEM_TYPE -> builder.notes = cursor.getString(data1)
+
+                CommonDataKinds.Phone.CONTENT_ITEM_TYPE ->
+                    builder.field(
+                        "phone",
+                        phoneLabel(cursor.getInt(data2), cursor.getString(data3)),
+                        cursor.getString(data1),
+                    )
+
+                CommonDataKinds.Email.CONTENT_ITEM_TYPE ->
+                    builder.field(
+                        "email",
+                        emailLabel(cursor.getInt(data2), cursor.getString(data3)),
+                        cursor.getString(data1),
+                    )
+
+                CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE ->
+                    builder.field("address", cursor.getString(data3), cursor.getString(data1))
+
+                CommonDataKinds.Website.CONTENT_ITEM_TYPE ->
+                    builder.field("url", null, cursor.getString(data1))
+
+                CommonDataKinds.Im.CONTENT_ITEM_TYPE ->
+                    builder.field("im", cursor.getString(data5), cursor.getString(data1))
+
+                CommonDataKinds.Relation.CONTENT_ITEM_TYPE ->
+                    builder.field("relation", cursor.getString(data3), cursor.getString(data1))
+
+                CommonDataKinds.Event.CONTENT_ITEM_TYPE ->
+                    builder.event(
+                        cursor.getInt(data2),
+                        cursor.getString(data1),
+                        cursor.getString(data3),
+                    )
+            }
+        }
+    }
 
     /**
      * The user's own label wins over the type when they set one — a number

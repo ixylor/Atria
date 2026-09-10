@@ -22,9 +22,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +70,8 @@ fun ContactsScreen(
     onOpen: (String) -> Unit,
     onLoadMore: () -> Unit,
     onCreate: () -> Unit,
+    /** Opens the system contact picker. Wired by the Activity, which owns intents. */
+    onImport: () -> Unit,
     padding: PaddingValues,
 ) {
     val list = rememberLazyListState()
@@ -172,12 +176,27 @@ fun ContactsScreen(
             }
         }
 
-        FloatingActionButton(
-            onClick = onCreate,
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+        Row(
+            Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Add, contentDescription = "Add a contact")
+            // Importing one person is the smaller of the two actions and gets
+            // the smaller button. It is offered separately from the address-book
+            // sync in Settings on purpose: the picker grants access to just the
+            // contact chosen, so this works for someone who will not hand over
+            // the whole book.
+            SmallFloatingActionButton(
+                onClick = onImport,
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Icon(Icons.Filled.Person, contentDescription = "Import a contact from this phone")
+            }
+
+            FloatingActionButton(onClick = onCreate, shape = MaterialTheme.shapes.large) {
+                Icon(Icons.Filled.Add, contentDescription = "Add a contact")
+            }
         }
     }
 }

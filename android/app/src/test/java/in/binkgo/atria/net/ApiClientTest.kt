@@ -154,24 +154,32 @@ class ServerUrlTest {
     }
 
     /**
-     * Tunnels were how the app was reached before it had a deployment, and
-     * those addresses are saved on the device. They die when the tunnel
-     * restarts, so an install still holding one talks to nothing — which looks
-     * like a broken app rather than a stale setting the user could clear.
+     * A tunnel address used to be discarded on the theory that it could only be
+     * stale residue from before there was a deployment. That overruled the
+     * person developing against a local server through a tunnel: they typed the
+     * address in and the app put the build default back, so the setting looked
+     * like it reverted itself for no reason.
+     *
+     * A tunnel that really is dead surfaces as `AppUiState.Unreachable`, which
+     * offers the address as an editable field — telling the user and letting
+     * them fix it, rather than silently overruling what they typed.
      */
     @Test
-    fun `a saved tunnel address is discarded for the real server`() {
-        val default = BuildConfig.DEFAULT_SERVER_URL
-
-        assertEquals(default, ServerUrl.resolve("https://75ae-2401-4900.ngrok-free.app"))
-        assertEquals(default, ServerUrl.resolve("https://abc123.ngrok.io"))
-        assertEquals(default, ServerUrl.resolve("https://xyz.ngrok.app"))
-        assertEquals(default, ServerUrl.resolve("https://demo.loca.lt"))
-        assertEquals(default, ServerUrl.resolve("https://foo.trycloudflare.com"))
+    fun `a tunnel address the user typed is kept`() {
+        for (url in
+            listOf(
+                "https://75ae-2401-4900.ngrok-free.app",
+                "https://abc123.ngrok.io",
+                "https://xyz.ngrok.app",
+                "https://demo.loca.lt",
+                "https://foo.trycloudflare.com",
+            )) {
+            assertEquals(url, ServerUrl.resolve(url))
+        }
     }
 
     @Test
-    fun `an ordinary host that merely contains the word is left alone`() {
+    fun `an ordinary host is left alone`() {
         assertEquals(
             "https://ngrokked.example.com",
             ServerUrl.resolve("https://ngrokked.example.com"),

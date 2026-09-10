@@ -9,13 +9,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -23,59 +28,69 @@ import androidx.compose.ui.unit.sp
 import `in`.binkgo.atria.ui.theme.AtriaBrand
 
 /**
- * The Atria mark.
+ * The Atria mark: the impluvium.
  *
- * A tick with an overshooting right arm: kept, accounted for, safe. It was
- * originally drawn as the "v" of the app's old name doing double duty as a
- * tick; the letter is gone from the name but the tick reads on its own, so the
- * geometry is deliberately unchanged rather than redrawn for its own sake.
+ * A Roman atrium is the central court of a house, open to the sky through an
+ * opening in the roof, with a basin below catching what falls through it. The
+ * mark is that room seen head-on: a frame broken open at the top, and the basin
+ * resting inside.
  *
- * Deliberately not a cloud. Every backup product draws one, and the app's own
- * notification already uses a cloud silhouette where a generic glyph is the
- * right answer; the brand mark is where it would stop being generic and start
- * being anonymous.
+ * The break in the top edge is the whole idea, and the only thing keeping this
+ * from being a generic rounded square — a space open to its owner that holds
+ * what they put in. It replaces the tick this app was born with, which promised
+ * "backed up": true, but far narrower than what Atria now is.
  *
  * Drawn rather than shipped as a vector asset so it stays sharp at any size and
- * can take a theme colour later without a second file.
+ * follows the theme. The frame takes the surface's own text colour while the
+ * basin keeps Lumen, so the mark carries the palette's one warm note wherever
+ * it lands.
  */
-private val Volt = AtriaBrand.Volt
-private val Signal = AtriaBrand.Signal
-
 @Composable
-fun AtriaMark(modifier: Modifier = Modifier, size: Dp = 44.dp) {
+fun AtriaMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    frameColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
     Canvas(modifier.size(size)) {
         val edge = this.size.minDimension
-        val radius = edge * 0.28f
+        val l = edge * 0.125f
+        val t = l
+        val r = edge - l
+        val b = edge - l
+        val radius = edge * 0.1875f
+        val d = radius * 2f
 
-        drawRoundRect(
-            brush =
-                Brush.linearGradient(
-                    colors = listOf(Volt, Signal),
-                    start = androidx.compose.ui.geometry.Offset(0f, 0f),
-                    end = androidx.compose.ui.geometry.Offset(edge, edge),
-                ),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius),
-        )
-
-        // Normalised so the shape is identical at every size. The right arm
-        // ends higher than the left and further out: that asymmetry is what
-        // turns a "v" into a tick without stopping it being a "v".
-        val glyph =
+        // Plotted as one open path rather than a rounded rect with the gap
+        // clipped away. Clipping would slice the stroke flat where it meets the
+        // opening; the mark wants round caps there, because the gap is the
+        // subject and a cut end reads as damage rather than as an opening.
+        val frame =
             Path().apply {
-                moveTo(edge * 0.26f, edge * 0.33f)
-                lineTo(edge * 0.46f, edge * 0.71f)
-                lineTo(edge * 0.79f, edge * 0.24f)
+                moveTo(edge * 0.625f, t)
+                lineTo(r - radius, t)
+                arcTo(Rect(r - d, t, r, t + d), -90f, 90f, false)
+                lineTo(r, b - radius)
+                arcTo(Rect(r - d, b - d, r, b), 0f, 90f, false)
+                lineTo(l + radius, b)
+                arcTo(Rect(l, b - d, l + d, b), 90f, 90f, false)
+                lineTo(l, t + radius)
+                arcTo(Rect(l, t, l + d, t + d), 180f, 90f, false)
+                lineTo(edge * 0.375f, t)
             }
 
         drawPath(
-            path = glyph,
-            color = Color.White,
-            style =
-                Stroke(
-                    width = edge * 0.125f,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                ),
+            path = frame,
+            color = frameColor,
+            style = Stroke(width = edge * 0.0875f, cap = StrokeCap.Round),
+        )
+
+        // The basin: what the room has caught. Wide and low, sitting in the
+        // bottom third where water would actually stand.
+        drawRoundRect(
+            color = AtriaBrand.Lumen,
+            topLeft = Offset(edge * 0.28f, edge * 0.594f),
+            size = Size(edge * 0.44f, edge * 0.125f),
+            cornerRadius = CornerRadius(edge * 0.0625f, edge * 0.0625f),
         )
     }
 }
@@ -83,9 +98,10 @@ fun AtriaMark(modifier: Modifier = Modifier, size: Dp = 44.dp) {
 /**
  * Mark plus wordmark.
  *
- * Tightly tracked, and capitalised exactly as `app_name` is — the logo has to
- * spell the product the same way the rest of the interface does, or the two
- * disagree wherever they appear together.
+ * The wordmark is the one place the app uses a serif — it is a name, and a name
+ * deserves a voice that a button does not. `FontFamily.Serif` rather than a
+ * bundled face for the reason given in `ui/theme/Type.kt`: no typeface is worth
+ * half a megabyte of APK on a screen that is mostly photographs.
  */
 @Composable
 fun AtriaLogo(modifier: Modifier = Modifier, markSize: Dp = 44.dp) {
@@ -99,15 +115,10 @@ fun AtriaLogo(modifier: Modifier = Modifier, markSize: Dp = 44.dp) {
             "Atria",
             style =
                 TextStyle(
-                    fontSize = (markSize.value * 0.62f).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    // Negative tracking pulls the wordmark into a single unit
-                    // rather than three loose syllables next to a symbol.
-                    letterSpacing = (-0.03f * markSize.value).sp,
-                    // The theme's own text colour, not a hand-picked pair. Both
-                    // its light and dark values are mixed toward Ink, so the
-                    // wordmark stays a brand colour while following whatever
-                    // surface it has been dropped onto.
+                    fontFamily = FontFamily.Serif,
+                    fontSize = (markSize.value * 0.72f).sp,
+                    fontWeight = FontWeight.Normal,
+                    letterSpacing = (-0.015f * markSize.value).sp,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
         )

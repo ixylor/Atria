@@ -1,26 +1,35 @@
 <!--
-  The launcher icon's foreground layer: the v-drive glyph, a "v" whose right arm
-  overshoots the vertex so it reads as a letter and a tick at once. Same shape
-  as `ui/brand/VDriveLogo.kt`, so the icon and the in-app logo are one mark.
+  The launcher icon's foreground layer: the Atria mark — a frame broken open at
+  the top, with the basin resting inside it. Same shape as
+  `ui/brand/AtriaLogo.kt`, so the icon and the in-app logo are one mark.
 
   Geometry note: an adaptive icon is a 108x108 canvas of which only the centre
-  72x72 is guaranteed to survive the launcher's mask. The glyph is drawn inside
+  72x72 is guaranteed to survive the launcher's mask. The mark is drawn inside
   that safe zone (18..90 on both axes), which is why it looks small in a raw
   preview of this file and correct on a home screen.
 
-  A stroke rather than a filled path, so the same file works as the monochrome
-  layer: themed icons re-tint the drawable, and a silhouette on transparency is
-  what that expects.
+  Both elements are strokes with round caps, not fills. This file is also the
+  monochrome layer (see mipmap-anydpi-v26/ic_launcher.xml), and a themed icon
+  re-tints the whole drawable to a single colour — so the shape has to carry the
+  mark on its own, with the amber doing nothing load-bearing. The basin is a
+  capped line rather than a rounded rect for the same reason: one primitive that
+  renders identically whether it is painted or tinted.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- The room: open at the top, where the compluvium would be. -->
     <path
-        android:pathData="M36.7,41.8 L51.1,69.1 L74.9,35.3"
-        android:strokeColor="#FFFFFF"
+        android:pathData="M63,27 H67.5 A13.5,13.5 0 0 1 81,40.5 V67.5 A13.5,13.5 0 0 1 67.5,81 H40.5 A13.5,13.5 0 0 1 27,67.5 V40.5 A13.5,13.5 0 0 1 40.5,27 H45"
+        android:strokeColor="#ECEEE8"
+        android:strokeWidth="6.3"
+        android:strokeLineCap="round" />
+    <!-- The basin: what the room has caught. -->
+    <path
+        android:pathData="M42.5,65.5 H65.5"
+        android:strokeColor="#E0A94A"
         android:strokeWidth="9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:strokeLineCap="round" />
 </vector>

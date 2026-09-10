@@ -4,9 +4,11 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
@@ -42,6 +44,25 @@ sealed interface RawResult {
 
 private val JSON = "application/json; charset=utf-8".toMediaType()
 private val OCTET_STREAM = "application/octet-stream".toMediaType()
+
+/**
+ * Opts out of ngrok's browser interstitial on every request.
+ *
+ * A free ngrok tunnel answers the first request from anything it takes for a
+ * browser with an HTML "You are about to visit" page — status 200, so nothing
+ * downstream treats it as an error. The app then tries to parse that page as
+ * JSON, fails, and reports being unable to reach Atria, which sends the user
+ * off checking an address that was correct all along.
+ *
+ * The header costs nothing anywhere else: a server that has never heard of it
+ * ignores an unknown request header.
+ */
+private object SkipTunnelInterstitial : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response =
+        chain.proceed(
+            chain.request().newBuilder().header("ngrok-skip-browser-warning", "true").build()
+        )
+}
 
 class ApiClient(
     baseUrl: String,
@@ -85,6 +106,7 @@ class ApiClient(
             .cookieJar(cookieJar)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(SkipTunnelInterstitial)
             .build()
 
     /**

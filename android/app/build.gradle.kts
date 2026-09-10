@@ -5,13 +5,13 @@ plugins {
 }
 
 android {
-    namespace = "in.binkgo.vdrive"
+    namespace = "in.binkgo.atria"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "in.binkgo.vdrive"
+        applicationId = "in.binkgo.atria"
         minSdk = 24
         targetSdk = 37
         versionCode = 1
@@ -22,11 +22,11 @@ android {
         // Production by default, for every build type. The emulator alias
         // used to be the debug default, which meant a debug APK on a real
         // phone pointed at an address that device cannot reach. Override with
-        // -Pvdrive.serverUrl=... when deliberately testing another server.
+        // -Patria.serverUrl=... when deliberately testing another server.
         buildConfigField(
             "String",
             "DEFAULT_SERVER_URL",
-            "\"${project.findProperty("vdrive.serverUrl") ?: "https://v-drive-eight.vercel.app"}\"",
+            "\"${project.findProperty("atria.serverUrl") ?: "https://v-drive-eight.vercel.app"}\"",
         )
 
         // The onboarding copy has to name the bot the user is adding to their
@@ -35,7 +35,7 @@ android {
         buildConfigField(
             "String",
             "TELEGRAM_BOT_USERNAME",
-            "\"${project.findProperty("vdrive.telegramBotUsername") ?: ""}\"",
+            "\"${project.findProperty("atria.telegramBotUsername") ?: ""}\"",
         )
     }
 

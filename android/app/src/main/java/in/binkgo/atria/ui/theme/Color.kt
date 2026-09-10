@@ -7,22 +7,29 @@ import androidx.compose.ui.graphics.Color
 /**
  * The palette, derived from the mark in `ui/brand/AtriaLogo.kt`.
  *
- * Three colours do all the work, and each one has a job it does not share:
+ * Atria is a room, not a network. Every storage product is blue — this app's
+ * own first identity was — so the ground here is the deep green-black of a
+ * shaded courtyard, and the one warm colour is the light coming through the
+ * opening in the roof.
  *
- * - **Ink** is the voice — text, the dark ground, anything the user reads.
- * - **Volt** is intent — a control the user can press to make something happen.
- * - **Signal** is proof — and *only* proof. It marks an item that is safely in
- *   Atria and appears nowhere else. Reassurance is the app's whole job, so it
- *   gets a colour of its own rather than sharing one with buttons; a tick the
- *   same colour as every other affordance is a tick nobody trusts.
+ * Three colours do all the work, and each has a job it does not share:
  *
- * Everything else is a cool neutral mixed toward Ink rather than a pure grey,
- * so the chrome agrees with the mark instead of sitting on a different axis.
+ * - **Ink** is the ground and the voice — the dark surface, and anything read.
+ * - **Lumen** is intent, and the light in the mark's basin. It marks a control
+ *   the user can press to make something happen, and nothing else. Spent more
+ *   freely it stops reading as light and starts reading as gilding.
+ * - **Signal** is proof, and *only* proof. It marks an item safely in Atria.
+ *   Reassurance is half of what this app is for, so it keeps a colour of its
+ *   own rather than sharing one with buttons; a tick the same colour as every
+ *   other affordance is a tick nobody reads.
+ *
+ * Everything else is a green-cool neutral mixed toward Ink rather than a pure
+ * grey, so the chrome agrees with the mark instead of sitting on its own axis.
  */
 object AtriaBrand {
-    val Ink = Color(0xFF1B2559)
-    val Volt = Color(0xFF2B3FA8)
-    val Signal = Color(0xFF00B3A4)
+    val Ink = Color(0xFF101E19)
+    val Lumen = Color(0xFFE0A94A)
+    val Signal = Color(0xFF5FD3A0)
 
     /**
      * Values used on top of photographs, where the theme's scheme does not
@@ -35,90 +42,95 @@ object AtriaBrand {
     val PhotoScrim = Color(0x99000000)
 
     /** Signal, opaque enough to read as a solid chip over any photograph. */
-    val SignalOnPhoto = Color(0xF200A99B)
-    val DangerOnPhoto = Color(0xF2C0362C)
+    val SignalOnPhoto = Color(0xF244C089)
+    val DangerOnPhoto = Color(0xF2B4514C)
 }
 
+/**
+ * Light is the courtyard at noon: a warm-neutral plaster ground rather than
+ * white, so the amber has something to sit against that is not glare.
+ */
 internal val AtriaLightColors =
     lightColorScheme(
-        primary = AtriaBrand.Volt,
+        // Lumen is a light colour, so anything on top of it must be the dark
+        // ground; white on amber fails contrast outright.
+        primary = Color(0xFF7A5410),
         onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFDDE2FA),
-        onPrimaryContainer = Color(0xFF101B4F),
-        secondary = Color(0xFF4A5578),
+        primaryContainer = Color(0xFFF7E3BC),
+        onPrimaryContainer = Color(0xFF2A1C00),
+        secondary = Color(0xFF4C6156),
         onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFFE1E4EF),
-        onSecondaryContainer = AtriaBrand.Ink,
+        secondaryContainer = Color(0xFFDCE7DF),
+        onSecondaryContainer = Color(0xFF0C1F18),
         // Signal, darkened just enough to clear 4.5:1 as text on the light
-        // surface. The full-strength value would be a decorative teal here.
-        tertiary = Color(0xFF007D74),
+        // surface. The full-strength value would be decorative mint here.
+        tertiary = Color(0xFF00694B),
         onTertiary = Color(0xFFFFFFFF),
-        tertiaryContainer = Color(0xFFBFEFE9),
-        onTertiaryContainer = Color(0xFF00332F),
-        error = Color(0xFFA3271F),
+        tertiaryContainer = Color(0xFFB4EFD3),
+        onTertiaryContainer = Color(0xFF002114),
+        error = Color(0xFF9A322E),
         onError = Color(0xFFFFFFFF),
         errorContainer = Color(0xFFF9DEDC),
         onErrorContainer = Color(0xFF410E0B),
-        background = Color(0xFFFBFBFD),
-        onBackground = Color(0xFF191E42),
-        surface = Color(0xFFFBFBFD),
-        onSurface = Color(0xFF191E42),
-        surfaceVariant = Color(0xFFE7E9F2),
-        onSurfaceVariant = Color(0xFF5A6081),
+        background = Color(0xFFFAFAF6),
+        onBackground = Color(0xFF171D1A),
+        surface = Color(0xFFFAFAF6),
+        onSurface = Color(0xFF171D1A),
+        surfaceVariant = Color(0xFFE4EAE3),
+        onSurfaceVariant = Color(0xFF4A5751),
         surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = Color(0xFFF6F7FB),
-        surfaceContainer = Color(0xFFF1F2F8),
-        surfaceContainerHigh = Color(0xFFEBEDF5),
-        surfaceContainerHighest = Color(0xFFE5E7F1),
-        outline = Color(0xFFB9BDD2),
-        outlineVariant = Color(0xFFE0E2EE),
-        inverseSurface = Color(0xFF22264A),
-        inverseOnSurface = Color(0xFFF1F2F8),
-        inversePrimary = Color(0xFFB4C0F5),
+        surfaceContainerLow = Color(0xFFF4F5F0),
+        surfaceContainer = Color(0xFFEFF1EB),
+        surfaceContainerHigh = Color(0xFFE9ECE5),
+        surfaceContainerHighest = Color(0xFFE3E7DF),
+        outline = Color(0xFFAFB9B2),
+        outlineVariant = Color(0xFFDDE3DC),
+        inverseSurface = Color(0xFF1B302A),
+        inverseOnSurface = Color(0xFFEFF1EB),
+        inversePrimary = AtriaBrand.Lumen,
         scrim = Color(0xFF000000),
     )
 
 /**
- * Dark is an ink ground, not a black one.
+ * Dark is the room the mark is drawn from, and the app's real setting.
  *
- * The grid is the content and wants a recessive backdrop, but a neutral #111
- * would make the brand disappear after dark. Holding a little of the mark's
- * blue in the darkest surfaces keeps the app recognisable at night and stops
- * the photos looking like they are floating on nothing.
+ * A neutral #111 would make the brand disappear after dark; holding the mark's
+ * green in the darkest surfaces keeps the app recognisable at night and stops
+ * the photographs looking like they float on nothing.
  */
 internal val AtriaDarkColors =
     darkColorScheme(
-        primary = Color(0xFFAFBDFF),
-        onPrimary = Color(0xFF14205C),
-        primaryContainer = AtriaBrand.Volt,
-        onPrimaryContainer = Color(0xFFDDE2FA),
-        secondary = Color(0xFFBFC5DE),
-        onSecondary = Color(0xFF29304F),
-        secondaryContainer = Color(0xFF3B4266),
-        onSecondaryContainer = Color(0xFFDCE1F6),
-        tertiary = Color(0xFF4FD8CA),
-        onTertiary = Color(0xFF00352F),
-        tertiaryContainer = Color(0xFF00655D),
-        onTertiaryContainer = Color(0xFFA9F2E9),
+        primary = AtriaBrand.Lumen,
+        onPrimary = Color(0xFF241A00),
+        primaryContainer = Color(0xFF5C3F00),
+        onPrimaryContainer = Color(0xFFF7E3BC),
+        secondary = Color(0xFFB6C9BC),
+        onSecondary = Color(0xFF21352C),
+        secondaryContainer = Color(0xFF374B41),
+        onSecondaryContainer = Color(0xFFD2E5D8),
+        tertiary = AtriaBrand.Signal,
+        onTertiary = Color(0xFF003825),
+        tertiaryContainer = Color(0xFF005138),
+        onTertiaryContainer = Color(0xFFB4EFD3),
         error = Color(0xFFF2B8B5),
         onError = Color(0xFF601410),
         errorContainer = Color(0xFF8C1D18),
         onErrorContainer = Color(0xFFF9DEDC),
-        background = Color(0xFF0D0F22),
-        onBackground = Color(0xFFE4E6F2),
-        surface = Color(0xFF0D0F22),
-        onSurface = Color(0xFFE4E6F2),
-        surfaceVariant = Color(0xFF262B4C),
-        onSurfaceVariant = Color(0xFFA9AECC),
-        surfaceContainerLowest = Color(0xFF08091A),
-        surfaceContainerLow = Color(0xFF13152B),
-        surfaceContainer = Color(0xFF171A33),
-        surfaceContainerHigh = Color(0xFF1F2340),
-        surfaceContainerHighest = Color(0xFF282D4D),
-        outline = Color(0xFF5C6288),
-        outlineVariant = Color(0xFF2A2F52),
-        inverseSurface = Color(0xFFE4E6F2),
-        inverseOnSurface = Color(0xFF191E42),
-        inversePrimary = AtriaBrand.Volt,
+        background = AtriaBrand.Ink,
+        onBackground = Color(0xFFECEEE8),
+        surface = AtriaBrand.Ink,
+        onSurface = Color(0xFFECEEE8),
+        surfaceVariant = Color(0xFF24463B),
+        onSurfaceVariant = Color(0xFF90A79A),
+        surfaceContainerLowest = Color(0xFF0A1511),
+        surfaceContainerLow = Color(0xFF152722),
+        surfaceContainer = Color(0xFF1B342C),
+        surfaceContainerHigh = Color(0xFF203D33),
+        surfaceContainerHighest = Color(0xFF27473B),
+        outline = Color(0xFF5C7568),
+        outlineVariant = Color(0xFF2B4A3E),
+        inverseSurface = Color(0xFFECEEE8),
+        inverseOnSurface = Color(0xFF171D1A),
+        inversePrimary = Color(0xFF7A5410),
         scrim = Color(0xFF000000),
     )

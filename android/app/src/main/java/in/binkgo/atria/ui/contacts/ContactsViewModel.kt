@@ -9,7 +9,10 @@ import `in`.binkgo.atria.contacts.ContactInput
 import `in`.binkgo.atria.contacts.ContactSummary
 import `in`.binkgo.atria.contacts.ContactSyncScheduler
 import `in`.binkgo.atria.contacts.ContactsRepository
+import android.net.Uri
+import `in`.binkgo.atria.contacts.ContactFieldDto
 import `in`.binkgo.atria.contacts.DeviceContacts
+import `in`.binkgo.atria.contacts.DeviceIdStore
 import `in`.binkgo.atria.contacts.PartialDate
 import `in`.binkgo.atria.ledger.LedgerRepository
 import `in`.binkgo.atria.ledger.LedgerView
@@ -339,6 +342,62 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
 
         ContactSyncScheduler.syncNow(context, force = true)
         _state.update { it.copy(message = "Syncing this phone's contacts…") }
+    }
+
+    /**
+     * Copies in one contact the user picked from the system picker.
+     *
+     * Deliberately not a shortcut into the full sync: the picker grants access
+     * to just this contact, so this path works with no `READ_CONTACTS`
+     * permission at all — which is the whole point of offering it beside
+     * "sync everything".
+     *
+     * It opens the editor rather than saving straight away. An import is a
+     * good moment to fix the spelling of a name or drop a work number, and a
+     * silent save would leave the user hunting for what just landed.
+     */
+    fun importFromDevice(contactUri: Uri) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            val deviceId = DeviceIdStore.get(context)
+            val device = DeviceContacts.readOne(context, contactUri, deviceId)
+
+            if (device == null) {
+                _state.update { it.copy(message = "Couldn't read that contact.") }
+                return@launch
+            }
+
+            _state.update {
+                it.copy(
+                    editingId = null,
+                    editing =
+                        ContactInput(
+                            displayName = device.displayName,
+                            prefix = device.prefix,
+                            givenName = device.givenName,
+                            middleName = device.middleName,
+                            familyName = device.familyName,
+                            suffix = device.suffix,
+                            nickname = device.nickname,
+                            organization = device.organization,
+                            jobTitle = device.jobTitle,
+                            department = device.department,
+                            birthday = device.birthday,
+                            anniversary = device.anniversary,
+                            notes = device.notes,
+                            fields =
+                                device.fields.map { field ->
+                                    ContactFieldDto(
+                                        kind = field.kind,
+                                        label = field.label,
+                                        value = field.value,
+                                        valueDate = field.valueDate?.toWire(),
+                                    )
+                                },
+                        ),
+                )
+            }
+        }
     }
 }
 

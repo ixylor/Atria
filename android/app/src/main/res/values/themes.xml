@@ -4,9 +4,9 @@
       app is drawn by Compose from ui/theme. All it has to get right is the
       colour behind the first frame.
     -->
-    <style name="Base.Theme.VDrive" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="android:windowBackground">@color/vdrive_surface</item>
+    <style name="Base.Theme.Atria" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/atria_surface</item>
     </style>
 
-    <style name="Theme.VDrive" parent="Base.Theme.VDrive" />
+    <style name="Theme.Atria" parent="Base.Theme.Atria" />
 </resources>

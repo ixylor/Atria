@@ -1,4 +1,4 @@
 <resources>
-    <!-- Lowercase, matching the wordmark and every mention of the app in the UI. -->
-    <string name="app_name">v-drive</string>
+    <!-- Matches the wordmark and every mention of the app in the UI. -->
+    <string name="app_name">Atria</string>
 </resources>
