@@ -53,11 +53,6 @@ import `in`.binkgo.atria.ui.contacts.PhotoCropScreen
 import `in`.binkgo.atria.ui.calendar.CalendarScreen
 import `in`.binkgo.atria.ui.calendar.CalendarViewModel
 import `in`.binkgo.atria.ui.calendar.EventEditScreen
-import `in`.binkgo.atria.mail.MailNotifications
-import `in`.binkgo.atria.mail.MailSyncScheduler
-import `in`.binkgo.atria.ui.mail.MailDetailScreen
-import `in`.binkgo.atria.ui.mail.MailScreen
-import `in`.binkgo.atria.ui.mail.MailViewModel
 import `in`.binkgo.atria.ui.dialer.DialerScreen
 import `in`.binkgo.atria.ui.dialer.DialerViewModel
 import `in`.binkgo.atria.ui.today.TodayScreen
@@ -66,6 +61,7 @@ import `in`.binkgo.atria.ui.gallery.MediaViewer
 import `in`.binkgo.atria.ui.AppScreen
 import `in`.binkgo.atria.ui.AppUiState
 import `in`.binkgo.atria.ui.AppViewModel
+import `in`.binkgo.atria.ui.BackupFoldersScreen
 import `in`.binkgo.atria.ui.HomeShell
 import `in`.binkgo.atria.ui.Tab
 import `in`.binkgo.atria.ui.drive.DriveTab
@@ -88,7 +84,6 @@ class MainActivity : ComponentActivity() {
     private val today: TodayViewModel by viewModels()
     private val calendar: CalendarViewModel by viewModels()
     private val dialer: DialerViewModel by viewModels()
-    private val mail: MailViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,17 +136,6 @@ class MainActivity : ComponentActivity() {
                     // tab the user was on.
                     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
 
-                    // Arriving from a "you have important mail" notification
-                    // should land on the mail, not on Today. Read once and
-                    // cleared from the intent, so a rotation does not drag the
-                    // user back here after they have navigated away.
-                    LaunchedEffect(Unit) {
-                        if (intent?.getBooleanExtra(MailNotifications.EXTRA_OPEN_MAIL, false) == true) {
-                            tab = Tab.Mail
-                            intent.removeExtra(MailNotifications.EXTRA_OPEN_MAIL)
-                        }
-                    }
-
                     // The phone's photo grid has no tab any more. It opens from
                     // Atria, at the moment the user wants to send something,
                     // rather than occupying the bar all day.
@@ -167,6 +151,13 @@ class MainActivity : ComponentActivity() {
                     // the calendar is: placing a call is an errand you finish
                     // and leave, not somewhere you sit.
                     var showDialer by rememberSaveable { mutableStateOf(false) }
+
+                    // Which folders auto backup watches, opened from the
+                    // settings tab. A full screen rather than inline there:
+                    // this list is one thing at a time, and closing it
+                    // returns to the tab it came from at the same scroll
+                    // position, same as the dialer and the calendar.
+                    var showBackupFolders by rememberSaveable { mutableStateOf(false) }
 
 
                     var contactsGranted by
@@ -233,10 +224,6 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(state is AppUiState.Drive) {
                         if (state !is AppUiState.Drive) return@LaunchedEffect
                         OccasionScheduler.ensureDaily(this@MainActivity)
-                        // Unconditional, unlike contact sync: mail needs no
-                        // device permission, and the worker itself returns
-                        // success immediately when no mailbox is connected.
-                        MailSyncScheduler.ensurePeriodic(this@MainActivity)
                         if (DeviceContacts.granted(this@MainActivity)) {
                             ContactSyncScheduler.ensurePeriodic(this@MainActivity)
                         }
@@ -369,26 +356,6 @@ class MainActivity : ComponentActivity() {
                                             padding = padding,
                                         )
                                     },
-                                    mail = { padding ->
-                                        val mailState by mail.state.collectAsState()
-
-                                        // Read on first show, like the drive:
-                                        // a user who never opens this tab
-                                        // should not pay for the request.
-                                        LaunchedEffect(Unit) { mail.loadOnce() }
-
-                                        MailScreen(
-                                            state = mailState,
-                                            onView = mail::setView,
-                                            onOpen = mail::open,
-                                            onLoadMore = mail::loadMore,
-                                            // The pull gesture both re-reads
-                                            // what is stored and asks the
-                                            // worker to go and fetch more.
-                                            onRefresh = { mail.refresh(requestSync = true) },
-                                            padding = padding,
-                                        )
-                                    },
                                     drive = { padding ->
                                         // Read on first show rather than at
                                         // launch: a user who never opens this
@@ -421,12 +388,6 @@ class MainActivity : ComponentActivity() {
                                         )
                                     },
                                     settings = { padding ->
-                                        val settingsMailState by mail.state.collectAsState()
-
-                                        // Just the mailbox list — this tab
-                                        // draws account rows, not messages.
-                                        LaunchedEffect(Unit) { mail.loadAccounts() }
-
                                         ProfileScreen(
                                             user = drive.user,
                                             summary = drive.summary,
@@ -441,8 +402,7 @@ class MainActivity : ComponentActivity() {
                                                 gallery::setAutoBackupEnabled,
                                             onAutoBackupWifiOnlyChange =
                                                 gallery::setAutoBackupWifiOnly,
-                                            onAutoBackupFolderToggle =
-                                                gallery::toggleAutoBackupFolder,
+                                            onOpenFolderPicker = { showBackupFolders = true },
                                             onSignOut = viewModel::signOut,
                                             onServerUrlChange = { url ->
                                                 AppGraph.setServerUrl(this@MainActivity, url)
@@ -467,25 +427,6 @@ class MainActivity : ComponentActivity() {
                                                     force = true,
                                                 )
                                             },
-                                            mailAccounts = settingsMailState.accounts,
-                                            onConnectMail = { days ->
-                                                // A browser, not a WebView:
-                                                // Google's consent screen asks
-                                                // for a password, and no app
-                                                // of ours is going to be the
-                                                // thing it is typed into.
-                                                openInBrowser(mail.connectUrl(days))
-                                            },
-                                            onSyncMail = {
-                                                MailSyncScheduler.syncNow(this@MainActivity)
-                                                Toast.makeText(
-                                                        this@MainActivity,
-                                                        "Fetching mail…",
-                                                        Toast.LENGTH_SHORT,
-                                                    )
-                                                    .show()
-                                            },
-                                            onDisconnectMail = mail::disconnect,
                                             refreshing = appRefreshing,
                                             onRefresh = viewModel::refreshSummary,
                                             padding = padding,
@@ -575,22 +516,15 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
-                                // One message, over the shell like every other
-                                // full-screen thing here, so closing it returns
-                                // to the inbox at the same scroll position.
-                                val openMail by mail.state.collectAsState()
-                                if (openMail.open != null || openMail.openLoading) {
-                                    BackHandler { mail.close() }
+                                if (showBackupFolders) {
+                                    BackHandler { showBackupFolders = false }
 
                                     Surface(color = MaterialTheme.colorScheme.background) {
-                                        MailDetailScreen(
-                                            detail = openMail.open,
-                                            loading = openMail.openLoading,
-                                            onBack = mail::close,
-                                            onMarkUnread = {
-                                                openMail.open?.let { mail.markRead(it.id, false) }
-                                                mail.close()
-                                            },
+                                        BackupFoldersScreen(
+                                            albums = galleryState.albums,
+                                            chosen = galleryState.autoBackup.folderIds,
+                                            onToggle = gallery::toggleAutoBackupFolder,
+                                            onBack = { showBackupFolders = false },
                                         )
                                     }
                                 }

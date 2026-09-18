@@ -22,16 +22,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
@@ -42,7 +41,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,8 +52,6 @@ import androidx.compose.ui.unit.dp
 import `in`.binkgo.atria.R
 import `in`.binkgo.atria.auth.SignedInUser
 import `in`.binkgo.atria.drive.ManifestSummary
-import `in`.binkgo.atria.mail.MailAccount
-import `in`.binkgo.atria.media.Album
 import `in`.binkgo.atria.ui.gallery.GalleryState
 import `in`.binkgo.atria.ui.settings.QrScan
 import `in`.binkgo.atria.ui.settings.serverUrlFromScan
@@ -80,7 +76,7 @@ import `in`.binkgo.atria.ui.settings.serverUrlFromScan
  * are now one continuous scroll, and a flat scroll is only scannable while it
  * fits on a screen. Past that, "which knob was it?" turns into reading every
  * row in order. So the page is cut into named groups — Account, Photos &
- * backup, Contacts, Mail, Storage, Advanced — each headed by the same
+ * backup, Contacts, Storage, Advanced — each headed by the same
  * [SectionLabel] the screen already used, via [SettingsGroup]. The heading
  * carries the category, the subtitle says what lives under it, and the panels
  * keep their existing treatments: the grouping is navigation, not a new visual
@@ -98,7 +94,7 @@ fun ProfileScreen(
     onCancelAll: () -> Unit,
     onAutoBackupEnabledChange: (Boolean) -> Unit,
     onAutoBackupWifiOnlyChange: (Boolean) -> Unit,
-    onAutoBackupFolderToggle: (Long) -> Unit,
+    onOpenFolderPicker: () -> Unit,
     onSignOut: () -> Unit,
     onServerUrlChange: (String) -> Unit,
     onServerUrlReset: () -> Unit,
@@ -107,11 +103,6 @@ fun ProfileScreen(
     onGrantContacts: () -> Unit,
     onSyncContacts: () -> Unit,
     onResyncContacts: () -> Unit,
-    mailAccounts: List<MailAccount>,
-    /** Opens the browser at Google's consent screen. Null days means all mail. */
-    onConnectMail: (Int?) -> Unit,
-    onSyncMail: () -> Unit,
-    onDisconnectMail: (String) -> Unit,
     /** Re-reads the storage figures. Wired to the pull gesture. */
     refreshing: Boolean,
     onRefresh: () -> Unit,
@@ -151,7 +142,7 @@ fun ProfileScreen(
                 gallery = gallery,
                 onEnabledChange = onAutoBackupEnabledChange,
                 onWifiOnlyChange = onAutoBackupWifiOnlyChange,
-                onFolderToggle = onAutoBackupFolderToggle,
+                onOpenFolderPicker = onOpenFolderPicker,
             )
         }
 
@@ -161,15 +152,6 @@ fun ProfileScreen(
                 onGrant = onGrantContacts,
                 onSync = onSyncContacts,
                 onResync = onResyncContacts,
-            )
-        }
-
-        SettingsGroup("Mail", "Mailboxes Atria pulls in and sorts for you.") {
-            MailPanel(
-                accounts = mailAccounts,
-                onConnect = onConnectMail,
-                onSync = onSyncMail,
-                onDisconnect = onDisconnectMail,
             )
         }
 
@@ -523,105 +505,6 @@ private fun ContactsPanel(
     }
 }
 
-/**
- * Connecting a mailbox, and what is connected already.
- *
- * The connect button opens a browser rather than doing anything in-app,
- * because Google's consent screen is a browser flow and Atria is not going to
- * embed a WebView to hold someone's Google password. The phone's browser does
- * not share the app's session cookie, so the server sends it to the Atria
- * login page first — which is worth saying on screen rather than letting it
- * surprise anyone.
- *
- * Disconnecting is offered here and reading is not: this is the tab for
- * settings, and the mail itself has a tab of its own.
- */
-@Composable
-private fun MailPanel(
-    accounts: List<MailAccount>,
-    onConnect: (Int?) -> Unit,
-    onSync: () -> Unit,
-    onDisconnect: (String) -> Unit,
-) {
-    // 90 days is the default for the reason the web client uses it: enough
-    // mail to judge the sorting by, small enough that the first sync and the
-    // first classification bill are both modest.
-    var windowDays by rememberSaveable { mutableStateOf<Int?>(90) }
-
-    Column {
-        for (account in accounts) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(account.email, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        when {
-                            account.status == "reauth_required" -> "Needs reconnecting"
-                            !account.backfillDone -> "First sync still running"
-                            else -> "Syncing"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color =
-                            if (account.status == "reauth_required")
-                                MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(onClick = { onDisconnect(account.id) }) { Text("Disconnect") }
-            }
-        }
-
-        if (accounts.isNotEmpty()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(14.dp))
-            Button(onClick = onSync, shape = MaterialTheme.shapes.small) { Text("Sync now") }
-            Spacer(Modifier.height(20.dp))
-        }
-
-        Text(
-            if (accounts.isEmpty())
-                "Connect Gmail and Atria will pull your mail in, sort it, and show only what " +
-                    "matters. This opens your browser to sign in with Google."
-            else "Connect another mailbox.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Spacer(Modifier.height(12.dp))
-        Text("How much history to fetch", style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(6.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (option in HISTORY_OPTIONS) {
-                FilterChip(
-                    selected = windowDays == option.days,
-                    onClick = { windowDays = option.days },
-                    label = { Text(option.label) },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(12.dp))
-        Button(onClick = { onConnect(windowDays) }, shape = MaterialTheme.shapes.small) {
-            Text("Connect Gmail")
-        }
-    }
-}
-
-/** Null days is all mail, which is a real choice rather than a missing one. */
-private data class HistoryOption(val label: String, val days: Int?)
-
-private val HISTORY_OPTIONS =
-    listOf(
-        HistoryOption("30 days", 30),
-        HistoryOption("90 days", 90),
-        HistoryOption("A year", 365),
-        HistoryOption("All", null),
-    )
-
 @Composable
 private fun SectionLabel(text: String) {
     Text(
@@ -658,18 +541,24 @@ private fun formatBytes(bytes: Long): String {
 }
 
 /**
- * Auto backup: the switch, the network choice, and which folders it watches.
+ * Auto backup: the switch, the network choice, and a link to which folders it
+ * watches.
  *
- * The folder list is drawn only once auto backup is on. Off, the folders
- * answer a question nobody asked, and ticked folders beside a switch that is
- * off read as a promise the app is not keeping.
+ * The folder picker is a separate screen rather than an inline checklist here:
+ * a device with a lot of albums turned this row into most of the tab's scroll,
+ * and a summary plus a chevron says everything this panel needs to while the
+ * full list lives where it has room to breathe.
+ *
+ * Drawn only once auto backup is on. Off, folder details answer a question
+ * nobody asked, and a link to configure them beside a switch that is off reads
+ * as a promise the app is not keeping.
  */
 @Composable
 private fun AutoBackupPanel(
     gallery: GalleryState,
     onEnabledChange: (Boolean) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
-    onFolderToggle: (Long) -> Unit,
+    onOpenFolderPicker: () -> Unit,
 ) {
     val settings = gallery.autoBackup
 
@@ -700,51 +589,32 @@ private fun AutoBackupPanel(
             onChange = onWifiOnlyChange,
         )
 
-        Text(
-            "Folders to back up",
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-        )
-
-        if (gallery.albums.isEmpty()) {
-            Text(
-                "No folders found on this device yet.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            return@Column
-        }
-
-        // Called out rather than left to look like a configuration the user
-        // meant: nothing is being backed up, and the switch above says the
-        // opposite.
-        if (settings.folderIds.isEmpty()) {
-            Text(
-                "Pick at least one folder — nothing is being backed up yet.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
-
-        gallery.albums.forEach { album -> FolderRow(album, settings.folderIds, onFolderToggle) }
-    }
-}
-
-@Composable
-private fun FolderRow(album: Album, chosen: Set<Long>, onToggle: (Long) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onToggle(album.id) }.padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(album.name, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                if (album.count == 1) "1 item" else "${album.count} items",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(onClick = onOpenFolderPicker)
+                .padding(top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Folders to back up", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when {
+                        gallery.albums.isEmpty() -> "No folders found on this device yet"
+                        settings.folderIds.isEmpty() -> "None selected — nothing is backing up"
+                        else -> "${settings.folderIds.size} of ${gallery.albums.size} selected"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color =
+                        if (settings.folderIds.isEmpty()) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Checkbox(checked = album.id in chosen, onCheckedChange = { onToggle(album.id) })
     }
 }
 
