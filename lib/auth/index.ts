@@ -14,9 +14,7 @@ export const auth = betterAuth({
   // reached at when they differ (tunnel, LAN IP, preview deploy).
   trustedOrigins: env.TRUSTED_ORIGINS,
   // Telegram is the only sign-in method (spec: "Telegram only"). No passwords
-  // to reset, no email deliverability to operate. Together with the owner gate
-  // in telegramLogin, this is what makes Atria single-tenant: there is no
-  // second code path that can create a user.
+  // to reset, no email deliverability to operate.
   emailAndPassword: { enabled: false },
   user: {
     additionalFields: {
@@ -38,7 +36,6 @@ export const auth = betterAuth({
   plugins: [
     telegramLogin({
       botUsername: env.TELEGRAM_BOT_USERNAME,
-      ownerTelegramId: env.OWNER_TELEGRAM_ID,
     }),
     nextCookies(),
   ],
