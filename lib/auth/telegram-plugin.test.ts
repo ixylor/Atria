@@ -7,7 +7,7 @@ import { LOGIN_IDENTIFIER_PREFIX, telegramLogin } from "./telegram-plugin"
  * memoryAdapter keeps these tests database-free, so the whole login flow is
  * verifiable offline — no Neon, no Telegram.
  */
-function makeAuth(ownerTelegramId = "42") {
+function makeAuth() {
   return betterAuth({
     baseURL: "http://localhost:3000",
     secret: "test-secret-at-least-32-characters-long",
@@ -21,7 +21,7 @@ function makeAuth(ownerTelegramId = "42") {
         telegramUsername: { type: "string", required: false, input: false },
       },
     },
-    plugins: [telegramLogin({ botUsername: "atria_test_bot", ownerTelegramId })],
+    plugins: [telegramLogin({ botUsername: "atria_test_bot" })],
   })
 }
 
@@ -185,81 +185,45 @@ describe("telegram/status", () => {
   })
 })
 
-/**
- * Atria is single-tenant: one deployment serves exactly one Telegram account.
- * The gate lives here rather than in a route guard because this is the only
- * code path that can bring a user row into existence — `emailAndPassword` is
- * off and Telegram is the only provider, so if `createOAuthUser` is
- * unreachable for a stranger, a second user is not merely blocked but
- * unrepresentable.
- */
-describe("single-tenant owner gate", () => {
-  it("refuses a Telegram account that is not the configured owner", async () => {
-    const auth = makeAuth("42")
-    const { nonce } = await auth.api.telegramStart({ body: {} })
-    await auth.api.telegramBind({ body: { nonce, telegramId: "99", username: "stranger" } })
+describe("multiple independent users", () => {
+  it("lets two different Telegram accounts each sign in and get their own user", async () => {
+    const auth = makeAuth()
 
-    const result = await auth.api.telegramStatus({ query: { nonce } })
+    const first = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce: first.nonce, telegramId: "42", username: "vikas" } })
+    const firstResult = await auth.api.telegramStatus({ query: { nonce: first.nonce } })
 
-    expect(result).toEqual({ status: "forbidden" })
-  })
+    const second = await auth.api.telegramStart({ body: {} })
+    await auth.api.telegramBind({ body: { nonce: second.nonce, telegramId: "99", username: "stranger" } })
+    const secondResult = await auth.api.telegramStatus({ query: { nonce: second.nonce } })
 
-  it("provisions no user for a non-owner, so a second account cannot exist", async () => {
-    const auth = makeAuth("42")
-    const { nonce } = await auth.api.telegramStart({ body: {} })
-    await auth.api.telegramBind({ body: { nonce, telegramId: "99" } })
-
-    await auth.api.telegramStatus({ query: { nonce } })
+    expect(firstResult.status).toBe("ok")
+    expect(secondResult.status).toBe("ok")
 
     const ctx = await auth.$context
-    expect(await ctx.internalAdapter.listUsers()).toHaveLength(0)
+    const users = await ctx.internalAdapter.listUsers()
+    const telegramIds = users.map((u) => (u as { telegramId?: string }).telegramId)
+    expect(telegramIds).toContain("42")
+    expect(telegramIds).toContain("99")
+    expect(users).toHaveLength(2)
   })
 
-  it("mints no session for a non-owner", async () => {
-    const auth = makeAuth("42")
-    const { nonce } = await auth.api.telegramStart({ body: {} })
-    await auth.api.telegramBind({ body: { nonce, telegramId: "99" } })
-
-    const response = await auth.handler(
-      new Request(`http://localhost:3000/api/auth/telegram/status?nonce=${encodeURIComponent(nonce)}`),
-    )
-
-    expect(response.headers.get("set-cookie")).toBeNull()
-  })
-
-  it("consumes the nonce even when it rejects, so a refusal cannot be replayed", async () => {
-    const auth = makeAuth("42")
-    const { nonce } = await auth.api.telegramStart({ body: {} })
-    await auth.api.telegramBind({ body: { nonce, telegramId: "99" } })
-
-    await auth.api.telegramStatus({ query: { nonce } })
-    const replay = await auth.api.telegramStatus({ query: { nonce } })
-
-    expect(replay).toEqual({ status: "expired" })
-  })
-
-  it("still lets an owner who already has a user row sign in again", async () => {
-    const auth = makeAuth("42")
+  it("mints an independent session for each account", async () => {
+    const auth = makeAuth()
 
     const first = await auth.api.telegramStart({ body: {} })
     await auth.api.telegramBind({ body: { nonce: first.nonce, telegramId: "42" } })
-    expect((await auth.api.telegramStatus({ query: { nonce: first.nonce } })).status).toBe("ok")
+    const firstResponse = await auth.handler(
+      new Request(`http://localhost:3000/api/auth/telegram/status?nonce=${encodeURIComponent(first.nonce)}`),
+    )
+    expect(firstResponse.headers.get("set-cookie")).not.toBeNull()
 
     const second = await auth.api.telegramStart({ body: {} })
-    await auth.api.telegramBind({ body: { nonce: second.nonce, telegramId: "42" } })
-
-    expect((await auth.api.telegramStatus({ query: { nonce: second.nonce } })).status).toBe("ok")
-  })
-
-  it("does not leak which account the deployment belongs to", async () => {
-    const auth = makeAuth("42")
-    const { nonce } = await auth.api.telegramStart({ body: {} })
-    await auth.api.telegramBind({ body: { nonce, telegramId: "99" } })
-
-    const result = await auth.api.telegramStatus({ query: { nonce } })
-
-    expect(JSON.stringify(result)).not.toContain("42")
-    expect(JSON.stringify(result)).not.toContain("99")
+    await auth.api.telegramBind({ body: { nonce: second.nonce, telegramId: "99" } })
+    const secondResponse = await auth.handler(
+      new Request(`http://localhost:3000/api/auth/telegram/status?nonce=${encodeURIComponent(second.nonce)}`),
+    )
+    expect(secondResponse.headers.get("set-cookie")).not.toBeNull()
   })
 })
 
