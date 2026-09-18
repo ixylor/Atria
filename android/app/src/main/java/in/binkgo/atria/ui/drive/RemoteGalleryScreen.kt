@@ -1,8 +1,10 @@
 package `in`.binkgo.atria.ui.drive
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,16 +62,21 @@ import `in`.binkgo.atria.ui.theme.AtriaBrand
  * The header lives in [DriveTab] rather than here, because the tab's two halves
  * share it and a grid should not own the control that switches away from it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun RemoteGalleryScreen(
     state: RemoteGalleryState,
     onLoadMore: () -> Unit,
     onOpen: (RemoteMedia) -> Unit,
+    /** Long-pressing a tile starts a selection with that tile already ticked. */
+    onLongOpen: (RemoteMedia) -> Unit,
     /** Re-reads the grid from the top. Wired to the pull gesture. */
     onRefresh: () -> Unit,
+    onClearSelection: () -> Unit,
     padding: PaddingValues,
 ) {
+    BackHandler(enabled = state.selecting, onBack = onClearSelection)
+
     val grid = rememberLazyGridState()
 
     // Paging is driven from the scroll position rather than from the last
@@ -147,6 +154,7 @@ fun RemoteGalleryScreen(
                     item = item,
                     selected = state.selected?.contains(item.id),
                     onOpen = { onOpen(item) },
+                    onLongOpen = { onLongOpen(item) },
                 )
             }
         }
@@ -178,18 +186,20 @@ fun RemoteGalleryScreen(
 }
 
 /** [selected] is null when the grid is not in selection mode at all. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RemoteTile(
     url: String,
     item: RemoteMedia,
     selected: Boolean?,
     onOpen: () -> Unit,
+    onLongOpen: () -> Unit,
 ) {
     Box(
         Modifier.aspectRatio(1f)
             .clip(MaterialTheme.shapes.extraSmall)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onOpen)
+            .combinedClickable(onClick = onOpen, onLongClick = onLongOpen)
     ) {
         AsyncImage(
             model =

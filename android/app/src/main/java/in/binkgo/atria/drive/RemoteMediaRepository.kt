@@ -73,6 +73,15 @@ class RemoteMediaRepository(private val api: ApiClient) {
     }
 
     /**
+     * Removes one file from the drive.
+     *
+     * The Telegram bytes are never touched — only the record of the file. See
+     * the matching `DELETE /api/files/[id]` route for why: nothing in Atria
+     * ever deletes a Telegram message.
+     */
+    suspend fun delete(id: String): Boolean = api.delete("/api/files/$id") is ApiResult.Ok
+
+    /**
      * The cursor contains a `:` and a `|` from the timestamp and the separator.
      * Left raw they would be read as URL syntax by some proxies, so it is
      * percent-encoded rather than trusted to survive as-is.

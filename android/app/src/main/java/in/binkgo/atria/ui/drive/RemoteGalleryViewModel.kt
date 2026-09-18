@@ -162,6 +162,12 @@ class RemoteGalleryViewModel(application: Application) : AndroidViewModel(applic
 
     fun clearSelection() = _state.update { it.copy(selected = null) }
 
+    /** A long press: starts a selection, if one is not already open, with this tile ticked. */
+    fun onLongPress(item: RemoteMedia) {
+        if (!_state.value.selecting) startSelecting()
+        toggleSelection(item)
+    }
+
     fun toggleSelection(item: RemoteMedia) {
         _state.update {
             val current = it.selected ?: emptySet()
@@ -237,4 +243,31 @@ class RemoteGalleryViewModel(application: Application) : AndroidViewModel(applic
         // The bytes go with it. A full-resolution photo held after the
         // viewer closes is megabytes of heap nothing is showing.
         _state.update { it.copy(viewing = null, original = OriginalState.NotApplicable) }
+
+    /**
+     * Deletes every ticked item.
+     *
+     * One request per item rather than a batch endpoint: a selection this
+     * screen ever sees is a handful of photos picked by hand, not thousands,
+     * and a loop is the whole implementation on both ends. Items that failed
+     * stay selected and on screen — a delete this screen already showed as
+     * gone but the server still has would be a worse lie than a selection
+     * that did not fully clear.
+     */
+    fun deleteSelected() {
+        val ids = _state.value.selected ?: return
+        if (ids.isEmpty()) return
+
+        viewModelScope.launch {
+            val removed = ids.filter { remote.delete(it) }.toSet()
+
+            _state.update {
+                val remaining = ids - removed
+                it.copy(
+                    items = it.items.filterNot { item -> item.id in removed },
+                    selected = if (remaining.isEmpty()) null else remaining,
+                )
+            }
+        }
+    }
 }

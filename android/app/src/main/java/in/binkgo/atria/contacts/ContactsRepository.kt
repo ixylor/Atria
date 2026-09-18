@@ -84,8 +84,14 @@ data class ContactDetail(
         get() = PartialDate.of(anniversary, anniversaryHasYear)
 }
 
-/** One page of contacts. [nextCursor] is null on the last page. */
-data class ContactPage(val contacts: List<ContactSummary>, val nextCursor: String?)
+/**
+ * One page of contacts. [nextCursor] is null on the last page.
+ *
+ * [total] is only ever present on the first page of a query — see the
+ * matching note on the server's `listContacts` — so later pages carry it as
+ * null rather than repeating a number the caller already has.
+ */
+data class ContactPage(val contacts: List<ContactSummary>, val nextCursor: String?, val total: Int? = null)
 
 /**
  * What an edit screen builds, before it becomes a request body.
@@ -122,6 +128,7 @@ data class SyncResult(val created: Int, val updated: Int, val skipped: Int)
 private data class ContactListBody(
     val contacts: List<ContactSummary> = emptyList(),
     val nextCursor: String? = null,
+    val total: Int? = null,
 )
 
 @Serializable private data class ContactBody(val contact: ContactDetail)
@@ -157,7 +164,7 @@ class ContactsRepository(private val api: ApiClient) {
         val body = (api.get(path) as? ApiResult.Ok)?.body ?: return null
         val parsed =
             runCatching { json.decodeFromString<ContactListBody>(body) }.getOrNull() ?: return null
-        return ContactPage(contacts = parsed.contacts, nextCursor = parsed.nextCursor)
+        return ContactPage(contacts = parsed.contacts, nextCursor = parsed.nextCursor, total = parsed.total)
     }
 
     suspend fun detail(id: String): ContactDetail? = unwrap(api.get("/api/contacts/$id"))

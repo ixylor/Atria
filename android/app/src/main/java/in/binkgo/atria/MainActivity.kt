@@ -353,6 +353,9 @@ class MainActivity : ComponentActivity() {
                                             onRefresh = contacts::refresh,
                                             onCreate = contacts::startCreate,
                                             onImport = { contactPickerLauncher.launch(null) },
+                                            onToggleSelection = contacts::toggleSelection,
+                                            onClearSelection = contacts::clearSelection,
+                                            onDeleteSelected = contacts::deleteSelected,
                                             padding = padding,
                                         )
                                     },
@@ -384,6 +387,9 @@ class MainActivity : ComponentActivity() {
                                                 } else {
                                                     null
                                                 },
+                                            onLongOpenPhoto = remoteGallery::onLongPress,
+                                            onClearSelection = remoteGallery::clearSelection,
+                                            onDeleteSelected = remoteGallery::deleteSelected,
                                             padding = padding,
                                         )
                                     },
@@ -418,15 +424,8 @@ class MainActivity : ComponentActivity() {
                                                     DeviceContacts.PERMISSION
                                                 )
                                             },
-                                            onSyncContacts = {
-                                                ContactSyncScheduler.syncNow(this@MainActivity)
-                                            },
-                                            onResyncContacts = {
-                                                ContactSyncScheduler.syncNow(
-                                                    this@MainActivity,
-                                                    force = true,
-                                                )
-                                            },
+                                            onSyncContacts = { contacts.syncNow(force = false) },
+                                            onResyncContacts = { contacts.syncNow(force = true) },
                                             refreshing = appRefreshing,
                                             onRefresh = viewModel::refreshSummary,
                                             padding = padding,

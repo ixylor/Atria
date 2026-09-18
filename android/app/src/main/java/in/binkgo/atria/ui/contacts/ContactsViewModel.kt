@@ -95,7 +95,14 @@ data class ContactsUiState(
     val photoVersion: Int = 0,
     val message: String? = null,
     val syncPermissionNeeded: Boolean = false,
+    /** How many contacts match the current query, server-counted. Null until the first page answers. */
+    val total: Int? = null,
+    /** Ids the user has ticked. Selection mode is exactly "this is non-empty". */
+    val selected: Set<String> = emptySet(),
 ) {
+    val selectionMode: Boolean
+        get() = selected.isNotEmpty()
+
     /**
      * True only when the server actually answered with nothing.
      *
@@ -228,6 +235,11 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                     it.copy(
                         contacts = page.contacts,
                         nextCursor = page.nextCursor,
+                        // A fresh first page always answers with a count; keeping
+                        // it rather than overwriting with null protects against a
+                        // race where this update lands after a later page's.
+                        total = page.total ?: it.total,
+                        selected = emptySet(),
                         loading = false,
                         refreshing = false,
                         loadedOnce = true,
@@ -415,6 +427,53 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
             }
             refresh()
             loadLedger(saved.id)
+        }
+    }
+
+    // --- Batch selection --------------------------------------------------
+
+    fun toggleSelection(id: String) {
+        _state.update {
+            val next = if (id in it.selected) it.selected - id else it.selected + id
+            it.copy(selected = next)
+        }
+    }
+
+    fun clearSelection() = _state.update { it.copy(selected = emptySet()) }
+
+    /**
+     * Deletes every ticked contact.
+     *
+     * One request per id rather than a batch endpoint — an address book is not
+     * uploaded a thousand rows at once, and a selection someone actually makes
+     * by hand is small enough that a loop is the whole implementation on both
+     * ends. Contacts that failed to delete stay ticked and on the list: a row
+     * this screen already showed as gone but the server still has would be a
+     * worse lie than a selection that did not fully clear.
+     */
+    fun deleteSelected() {
+        val ids = _state.value.selected
+        if (ids.isEmpty() || _state.value.saving) return
+
+        _state.update { it.copy(saving = true) }
+
+        viewModelScope.launch {
+            val removed = ids.filter { id -> contacts.delete(id) }.toSet()
+            removed.forEach(::forget)
+
+            _state.update {
+                it.copy(
+                    saving = false,
+                    contacts = it.contacts.filterNot { c -> c.id in removed },
+                    selected = it.selected - removed,
+                    message =
+                        if (removed.size == ids.size) {
+                            if (removed.size == 1) "Contact deleted" else "${removed.size} contacts deleted"
+                        } else {
+                            "Deleted ${removed.size} of ${ids.size} — the rest couldn't reach Atria"
+                        },
+                )
+            }
         }
     }
 
@@ -680,8 +739,13 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
      * The permission is only reported, never requested: asking for it is an
      * Activity's job, and a view model that could launch a dialog would make
      * the request survive into places it has no business appearing.
+     *
+     * [force] is "Resync everything" — see `ContactSyncWorker`. Either way the
+     * message below is what gives the tap a visible result: enqueueing a
+     * background worker on its own leaves the button looking like it did
+     * nothing until the sync finishes minutes later.
      */
-    fun syncNow() {
+    fun syncNow(force: Boolean) {
         val context = getApplication<Application>()
         if (!DeviceContacts.granted(context)) {
             _state.update { it.copy(syncPermissionNeeded = true) }
@@ -695,8 +759,13 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         detailCache.clear()
         ledgerCache.clear()
 
-        ContactSyncScheduler.syncNow(context, force = true)
-        _state.update { it.copy(message = "Syncing this phone's contacts…") }
+        ContactSyncScheduler.syncNow(context, force = force)
+        _state.update {
+            it.copy(
+                message =
+                    if (force) "Resyncing everything…" else "Syncing this phone's contacts…"
+            )
+        }
     }
 
     /**

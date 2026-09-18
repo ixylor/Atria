@@ -173,8 +173,14 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             // WorkManager keeps its own schedule across restarts, but not
             // across a reinstall or "clear data" — and a user who left auto
             // backup on expects it still on. KEEP makes re-asking free.
+            //
+            // The immediate sweep alongside it is what stops a photo taken
+            // since the last launch from waiting on the 6-hour periodic
+            // schedule: opening the app is itself a sign someone might want
+            // to see it catch up.
             if (autoBackupStore.settings.first().enabled) {
                 AutoBackupWorker.ensureScheduled(getApplication())
+                sweepNow()
             }
 
             // So a relaunch shows outstanding work before the user touches

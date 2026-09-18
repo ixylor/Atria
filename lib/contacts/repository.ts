@@ -139,6 +139,37 @@ async function decorate(ids: string[]) {
 }
 
 /**
+ * How many contacts match, ignoring pagination.
+ *
+ * Cheap at a personal address book's scale, so a plain `count(*)` rather than
+ * an approximation is worth it: the "N people" a screen wants to show has to
+ * be an actual number, not an estimate that drifts from what the list itself
+ * shows.
+ */
+export async function countContacts(ownerId: string, q?: string): Promise<number> {
+  const filters = [eq(contact.ownerId, ownerId), live]
+
+  const query = q?.trim()
+  if (query !== undefined && query.length > 0) {
+    const pattern = `%${escapeLike(query)}%`
+    filters.push(
+      or(
+        ilike(contact.displayName, pattern),
+        ilike(contact.organization, pattern),
+        sql`exists (select 1 from ${contactField} where ${contactField.contactId} = ${contact.id} and ${contactField.value} ilike ${pattern})`,
+      )!,
+    )
+  }
+
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(contact)
+    .where(and(...filters))
+
+  return row?.count ?? 0
+}
+
+/**
  * One page of contacts, ordered by display name.
  *
  * Keyset paging on `(display_name, id)` rather than an offset, so adding a
@@ -148,7 +179,7 @@ async function decorate(ids: string[]) {
 export async function listContacts(
   ownerId: string,
   options: { q?: string; cursor?: string; limit?: number } = {},
-): Promise<{ contacts: ContactSummary[]; nextCursor: string | null }> {
+): Promise<{ contacts: ContactSummary[]; nextCursor: string | null; total?: number }> {
   const limit = Math.min(Math.max(options.limit ?? DEFAULT_PAGE_SIZE, 1), MAX_PAGE_SIZE)
   const after = options.cursor ? decodeCursor(options.cursor) : null
 
@@ -205,6 +236,10 @@ export async function listContacts(
       email: emails.get(row.id) ?? null,
       hasPhoto: photos.has(row.id),
     })),
+    // Only worth asking on the first page — a client paging further already
+    // has the number and re-asking on every scroll would be a count query per
+    // page for no new information.
+    total: options.cursor ? undefined : await countContacts(ownerId, options.q),
     nextCursor,
   }
 }
