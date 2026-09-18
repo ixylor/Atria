@@ -49,3 +49,6 @@ next-env.d.ts
 # superpowers design specs and implementation plans (local working notes)
 docs/superpowers/specs/
 docs/superpowers/plans/
+
+# local database backups — never commit a data dump
+/backups/
