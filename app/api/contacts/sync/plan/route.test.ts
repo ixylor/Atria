@@ -84,6 +84,18 @@ describe("POST /api/contacts/sync/plan", () => {
     expect(planSync).not.toHaveBeenCalled()
   })
 
+  // A device id (36-char UUID) plus a colon plus an Android lookup key: a
+  // contact aggregated from several accounts (Google, a SIM, WhatsApp, …)
+  // produces a lookup key well past 300 characters on a real phone, so the
+  // bound has to hold a realistic one, not just a short example.
+  it("accepts a source key as long as a heavily-merged phone contact produces", async () => {
+    const longSourceKey = "a".repeat(347)
+    const response = await POST(post({ entries: [{ sourceKey: longSourceKey, sourceHash: "h1" }] }))
+
+    expect(response.status).toBe(200)
+    expect(planSync).toHaveBeenCalledWith("user-1", [{ sourceKey: longSourceKey, sourceHash: "h1" }])
+  })
+
   it("answers 400 on a body that is not JSON", async () => {
     const response = await POST(
       new Request("http://localhost:3000/api/contacts/sync/plan", {

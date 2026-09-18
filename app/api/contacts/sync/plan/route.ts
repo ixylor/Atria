@@ -5,10 +5,16 @@ import { MAX_PLAN_ENTRIES, planSync } from "@/lib/contacts/sync"
 export const runtime = "nodejs"
 
 /**
- * `"${deviceId}:${lookupKey}"`. Long enough for a lookup key, bounded so one
- * request cannot ask Postgres to match megabytes of text.
+ * `"${deviceId}:${lookupKey}"`. A contact aggregated from several accounts
+ * (Google, a SIM, WhatsApp, …) produces an Android lookup key that is a
+ * concatenation of one segment per merged raw contact — 300 was measured
+ * against short examples, not real phones, and a heavily-merged contact on a
+ * real device has been observed producing a lookup key alone past 300 chars
+ * (well past it once the 36-char device UUID and colon are added). 600 is
+ * bounded, so one request still cannot ask Postgres to match megabytes of
+ * text, but with real headroom above what a real address book produces.
  */
-const sourceKey = z.string().min(1).max(300)
+const sourceKey = z.string().min(1).max(600)
 
 export const planBody = z.object({
   entries: z

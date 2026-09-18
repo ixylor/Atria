@@ -114,6 +114,20 @@ describe("POST /api/contacts/sync", () => {
     expect(upsertSyncedContacts).not.toHaveBeenCalled()
   })
 
+  // A device id (36-char UUID) plus a colon plus an Android lookup key: a
+  // contact aggregated from several accounts (Google, a SIM, WhatsApp, …)
+  // produces a lookup key well past 300 characters on a real phone, so the
+  // bound has to hold a realistic one, not just a short example.
+  it("accepts a source key as long as a heavily-merged phone contact produces", async () => {
+    const longSourceKey = "a".repeat(347)
+    const response = await POST(post({ contacts: [{ ...asha, sourceKey: longSourceKey }] }))
+
+    expect(response.status).toBe(200)
+    expect(upsertSyncedContacts.mock.calls[0][1]).toEqual([
+      expect.objectContaining({ sourceKey: longSourceKey }),
+    ])
+  })
+
   it("rejects a contact with no sync identity", async () => {
     const withoutKey: Record<string, unknown> = { ...asha }
     delete withoutKey.sourceKey

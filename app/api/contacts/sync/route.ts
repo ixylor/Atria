@@ -9,7 +9,10 @@ export const syncBody = z.object({
   contacts: z
     .array(
       contactBody.extend({
-        sourceKey: z.string().min(1).max(300),
+        // See the matching bound in `sync/plan/route.ts` for why this is 600,
+        // not a shorter, tidier-looking number: a real, heavily-merged phone
+        // contact has been observed producing a source key past 300 chars.
+        sourceKey: z.string().min(1).max(600),
         sourceHash: z.string().min(1).max(200),
       }),
     )
