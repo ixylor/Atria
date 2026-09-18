@@ -8,7 +8,7 @@ import { AtriaMark } from "@/app/_components/atria-logo"
 
 const POLL_INTERVAL_MS = 2000
 
-type Phase = "idle" | "waiting" | "expired" | "forbidden" | "error"
+type Phase = "idle" | "waiting" | "expired" | "error"
 
 export function TelegramLogin() {
   const router = useRouter()
@@ -44,7 +44,7 @@ export function TelegramLogin() {
 
       timer.current = setInterval(async () => {
         const polled = await authClient.$fetch<{
-          status: "pending" | "ok" | "expired" | "forbidden"
+          status: "pending" | "ok" | "expired"
         }>(`/telegram/status?nonce=${encodeURIComponent(data.nonce)}`, { method: "GET" })
         const status = polled.data?.status
         if (status === "ok") {
@@ -53,11 +53,6 @@ export function TelegramLogin() {
         } else if (status === "expired") {
           stopPolling()
           setPhase("expired")
-        } else if (status === "forbidden") {
-          // Atria serves one account. Anyone else reaching this is not a
-          // failure to retry, so polling stops for good.
-          stopPolling()
-          setPhase("forbidden")
         }
       }, POLL_INTERVAL_MS)
     } catch {
@@ -79,21 +74,13 @@ export function TelegramLogin() {
           in one private room.
         </h1>
         <p className="max-w-[34ch] text-[0.95rem] leading-relaxed text-sage">
-          Atria belongs to one person. Telegram says who you are — no password, no email — and
-          your files stay in storage you own.
+          Telegram says who you are — no password, no email — and your files stay in storage you
+          connect and control.
         </p>
       </div>
 
       {phase === "expired" && (
         <Alert type="warning" showIcon title="That link expired. Start again." />
-      )}
-      {phase === "forbidden" && (
-        <Alert
-          type="error"
-          showIcon
-          title="This Atria is private"
-          description="It belongs to one Telegram account, and that is not the one you just used."
-        />
       )}
       {phase === "error" && (
         <Alert type="error" showIcon title="Could not start sign-in. Try again." />
@@ -105,7 +92,6 @@ export function TelegramLogin() {
           size="large"
           block
           loading={phase === "waiting"}
-          disabled={phase === "forbidden"}
           onClick={begin}
           style={{ height: 52 }}
         >
