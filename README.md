@@ -1,14 +1,17 @@
 # Atria
 
-A private personal space. File bytes live in a Telegram channel you own,
-everything else in Postgres. Sign-in is a Telegram bot deep link — no
+A private personal space, for however many people use it. File bytes for
+each user live in a Telegram channel that user connects and controls;
+everything else is Postgres. Sign-in is a Telegram bot deep link — no
 passwords, no email.
 
-**Single-tenant by construction.** One deployment serves exactly one Telegram
-account, named by `OWNER_TELEGRAM_ID`. Any other account is refused at
-sign-in before a user row can be created, and Telegram is the only sign-in
-path, so a second user is not merely unprivileged but unrepresentable. See the
-owner gate in `lib/auth/telegram-plugin.ts`.
+**Multi-user, with per-account isolation.** Any Telegram account can sign in
+through the shared bot; the first sign-in creates that account's user row —
+there is no separate sign-up step. Each user connects their own Telegram
+channel during onboarding (`lib/onboarding/`) as where their files are
+stored, and every table holding user data (`contact`, `node`, `event`,
+`ledger_entry`, `album`, `storage_channel`, …) is scoped by `ownerId`. See
+`lib/auth/telegram-plugin.ts` for the sign-in/sign-up flow.
 
 Design and rationale: [`docs/superpowers/specs/2026-09-07-telegram-drive-design.md`](docs/superpowers/specs/2026-09-07-telegram-drive-design.md)
 
