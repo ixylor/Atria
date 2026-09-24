@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import `in`.binkgo.atria.AppGraph
+import `in`.binkgo.atria.bills.Bill
+import `in`.binkgo.atria.bills.BillsRepository
 import `in`.binkgo.atria.contacts.Occasion
 import `in`.binkgo.atria.contacts.OccasionsRepository
 import `in`.binkgo.atria.events.EventOccurrence
@@ -15,6 +17,7 @@ import `in`.binkgo.atria.ui.calendar.addDays
 import `in`.binkgo.atria.ui.calendar.daysBetween
 import `in`.binkgo.atria.ui.contacts.localIsoDate
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +32,8 @@ data class TodayUiState(
     val events: List<EventOccurrence> = emptyList(),
     val balances: List<ContactBalance> = emptyList(),
     val totals: List<BalanceTotal> = emptyList(),
+    /** Overdue bills and the next three days, using the phone's local date. */
+    val bills: List<Bill> = emptyList(),
     val loadedOnce: Boolean = false,
     val error: String? = null,
 ) {
@@ -82,13 +87,14 @@ data class TodayUiState(
                 error == null &&
                 occasions.isEmpty() &&
                 events.isEmpty() &&
-                balances.isEmpty()
+                balances.isEmpty() &&
+                bills.isEmpty()
 }
 
 /**
  * What is in the diary, whose birthday it is, and who owes whom.
  *
- * The three are fetched concurrently and applied in one update: they are a
+ * These and upcoming bills are fetched concurrently and applied in one update: they are a
  * single glance at a single screen, and staggering them would make the page
  * jump under the reader for no reason.
  *
@@ -103,9 +109,21 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
     private val occasions = OccasionsRepository(api)
     private val events = EventsRepository(api)
     private val ledger = LedgerRepository(api)
+    private val billsRepo = BillsRepository(api)
 
     private val _state = MutableStateFlow(TodayUiState())
     val state: StateFlow<TodayUiState> = _state.asStateFlow()
+    private var refreshJob: Job? = null
+    private var ownerKey: String? = null
+
+    /** A new session must not display the previous account's cached bills or contacts. */
+    fun resetForAccount(key: String?) {
+        if (key == ownerKey) return
+        ownerKey = key
+        refreshJob?.cancel()
+        _state.value = TodayUiState()
+        if (key != null) refresh()
+    }
 
     /**
      * [TodayUiState.today] is the *device's* local date, computed here and sent
@@ -121,28 +139,32 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
      * correct after midnight without a relaunch.
      */
     fun refresh() {
-        if (_state.value.loading) return
+        // A completed payment invalidates an in-flight read too. Restart it
+        // rather than losing the refresh and leaving the paid bill on Today.
+        refreshJob?.cancel()
 
         val today = localIsoDate()
         _state.update { it.copy(loading = true, today = today, error = null) }
 
-        viewModelScope.launch {
+        refreshJob = viewModelScope.launch {
             val occasionsCall = async { occasions.upcoming(days = HORIZON_DAYS, today = today) }
             // The same fortnight the birthdays cover, so the two halves of
             // "what's coming up" never end on different days.
             val eventsCall =
                 async { events.between(today, addDays(today, HORIZON_DAYS) ?: today) }
             val balancesCall = async { ledger.balances() }
+            val billsCall = async { billsRepo.due(today, within = BILL_DAYS) }
 
             val upcoming = occasionsCall.await()
             val diary = eventsCall.await()
             val balances = balancesCall.await()
+            val dueBills = billsCall.await()
 
             _state.update {
                 // Null from either repository means the call failed, not that
                 // there is nothing on. "Nothing today" is a real and pleasant
                 // answer, and an outage is not allowed to impersonate it.
-                if (upcoming == null && diary == null && balances == null) {
+                if (upcoming == null && diary == null && balances == null && dueBills == null) {
                     it.copy(loading = false, loadedOnce = true, error = "Couldn't reach Atria")
                 } else {
                     it.copy(
@@ -152,10 +174,11 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
                         events = diary ?: it.events,
                         balances = balances?.balances ?: it.balances,
                         totals = balances?.totals ?: it.totals,
+                        bills = dueBills ?: it.bills,
                         loading = false,
                         loadedOnce = true,
                         error =
-                            if (upcoming == null || diary == null || balances == null) {
+                            if (upcoming == null || diary == null || balances == null || dueBills == null) {
                                 "Some of this is out of date"
                             } else {
                                 null
@@ -176,5 +199,6 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
          * further out.
          */
         const val HORIZON_DAYS = 14
+        const val BILL_DAYS = 3
     }
 }

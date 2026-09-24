@@ -1,5 +1,7 @@
 # Atria
 
+Project orientation: [architecture, feature status, workflows, and skills](docs/KNOWLEDGE.md). This source-based guide also records known outdated statements in older documentation.
+
 A private personal space, for however many people use it. File bytes for
 each user live in a Telegram channel that user connects and controls;
 everything else is Postgres. Sign-in is a Telegram bot deep link — no
@@ -15,12 +17,12 @@ stored, and every table holding user data (`contact`, `node`, `event`,
 
 Design and rationale: [`docs/superpowers/specs/2026-09-07-telegram-drive-design.md`](docs/superpowers/specs/2026-09-07-telegram-drive-design.md)
 
-**Current state:** authentication works end to end. Upload, download, a
-background upload queue, and a preview-driven media grid are implemented
-and unit-tested; see
+**Current state:** authentication, uploads, downloads, albums and sharing work
+end to end. The Android app adds durable photo backup, contacts, occasions,
+calendar events, Udhar, wishes, and bills with reminders. See
 [the verification doc](docs/superpowers/plans/2026-09-07-previews-downloads-and-background-uploads-verification.md)
-for what has and hasn't been checked in a real browser. Sharing is specced
-but not built.
+for the browser checks recorded for the original drive slice; current automated
+checks and device verification are separate from that historical report.
 
 ## Getting started
 
@@ -65,11 +67,6 @@ openssl rand -hex 32      # TELEGRAM_WEBHOOK_SECRET
 
 `DATABASE_URL` is the local proxy URL above, or a Neon connection string in
 production.
-
-`OWNER_TELEGRAM_ID` is your numeric Telegram user id — message
-[@userinfobot](https://t.me/userinfobot) to get it. Not a username: the app
-compares it against the id Telegram reports, so a username here locks you out
-of your own deployment.
 
 ### Creating the bot
 
@@ -157,7 +154,8 @@ up.
 
 **`chunk.fileId` is a cache, not a pointer.** Telegram does not document
 `file_id` as permanent; the durable reference is `(chatId, messageId)`, and
-a lost `file_id` is recovered with `copyMessage`.
+a lost `file_id` is recovered with `forwardMessage`, then the temporary copy
+is removed.
 
 **The browser must never receive a Telegram file URL.** It embeds the bot
 token, so all bytes proxy through route handlers.

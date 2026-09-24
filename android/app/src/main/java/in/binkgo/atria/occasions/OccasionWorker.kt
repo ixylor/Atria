@@ -2,6 +2,10 @@ package `in`.binkgo.atria.occasions
 
 import android.content.Context
 import android.util.Log
+import `in`.binkgo.atria.bills.BillNotifications
+import `in`.binkgo.atria.bills.BillsRepository
+import `in`.binkgo.atria.bills.BillPayWorker
+import kotlinx.coroutines.CancellationException
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import `in`.binkgo.atria.AppGraph
@@ -23,6 +27,12 @@ import java.util.Calendar
 class OccasionWorker(appContext: Context, params: WorkerParameters) :
     CoroutineWorker(appContext, params) {
 
+    /**
+     * Occasions and bills, independently: one failing must not stop the other
+     * being announced. Retries if either failed — safe, because occasions are
+     * de-duplicated by [NotifiedStore] and the bills notification replaces
+     * itself at one id.
+     */
     override suspend fun doWork(): Result {
         val context = applicationContext
 
@@ -30,33 +40,60 @@ class OccasionWorker(appContext: Context, params: WorkerParameters) :
         val today = isoDate(calendar)
         val year = calendar.get(Calendar.YEAR)
 
+        val occasionsDone = remindOccasions(context, today, year)
+        val billsDone = remindBills(context, today)
+
+        // Offline, or the session has lapsed. A reminder that arrives late in
+        // the day is still a reminder; a run that quietly succeeded with no
+        // answer would mean it is simply never mentioned.
+        return if (occasionsDone && billsDone) Result.success() else Result.retry()
+    }
+
+    private suspend fun remindOccasions(context: Context, today: String, year: Int): Boolean {
         val occasions =
             try {
                 OccasionsRepository(AppGraph.api(context)).upcoming(days = 0, today = today)
-            } catch (t: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Exception) {
                 Log.w(TAG, "could not load occasions", t)
-                return Result.retry()
-            }
-                // Offline, or the session has lapsed. Retry rather than give
-                // up: a reminder that arrives late in the day is still a
-                // reminder, and a run that quietly succeeded with no answer
-                // would mean the birthday is simply never mentioned. A missed
-                // reminder beats a wrong one, but a late one beats both.
-                ?: return Result.retry()
+                null
+            } ?: return false
 
         val pending = NotifiedStore.unnotified(context, occasions, year)
-        if (pending.isEmpty()) return Result.success()
+        if (pending.isNotEmpty()) {
+            OccasionNotifications.notify(context, pending)
+            NotifiedStore.markNotified(context, pending, year)
+        }
+        return true
+    }
 
-        OccasionNotifications.notify(context, pending)
-        NotifiedStore.markNotified(context, pending, year)
+    /** No de-duplication on purpose: the nag repeats daily while a bill is overdue. */
+    private suspend fun remindBills(context: Context, today: String): Boolean {
+        val api = AppGraph.api(context)
+        val session = BillPayWorker.sessionKey(api) ?: run {
+            BillNotifications.cancel(context)
+            return true
+        }
+        val due =
+            try {
+                BillsRepository(api).due(today = today, within = BILL_WITHIN_DAYS)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (t: Exception) {
+                Log.w(TAG, "could not load bills", t)
+                null
+            } ?: return false
 
-        return Result.success()
+        BillNotifications.notify(context, due, session)
+        return true
     }
 
     companion object {
         const val UNIQUE_NAME = "occasions-daily"
 
         private const val TAG = "OccasionWorker"
+        private const val BILL_WITHIN_DAYS = 3
 
         /**
          * `java.time.LocalDate` would say this in one call, but it needs API 26

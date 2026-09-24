@@ -1,6 +1,9 @@
 import { z } from "zod"
 import { getApiSession } from "@/lib/auth/session"
 import { createAlbum, listAlbums, listAlbumsSharedWith } from "@/lib/albums/repository"
+import { isUniqueViolation } from "@/lib/db/errors"
+
+export { isUniqueViolation }
 
 export const runtime = "nodejs"
 
@@ -58,12 +61,4 @@ export async function POST(request: Request): Promise<Response> {
     }
     throw error
   }
-}
-
-/**
- * Postgres 23505. Read off the driver's error rather than matched on a message
- * string, which changes between versions and locales.
- */
-export function isUniqueViolation(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "23505"
 }

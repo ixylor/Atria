@@ -1,6 +1,7 @@
 package `in`.binkgo.atria.occasions
 
 import android.content.Context
+import `in`.binkgo.atria.bills.BillNotifications
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -41,6 +42,7 @@ object OccasionScheduler {
      */
     fun ensureDaily(context: Context) {
         OccasionNotifications.ensureChannel(context)
+        BillNotifications.ensureChannel(context)
 
         val request =
             PeriodicWorkRequestBuilder<OccasionWorker>(1, TimeUnit.DAYS)

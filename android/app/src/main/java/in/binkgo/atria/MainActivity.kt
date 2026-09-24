@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import `in`.binkgo.atria.contacts.ContactSyncScheduler
+import `in`.binkgo.atria.bills.BillNotifications
 import `in`.binkgo.atria.contacts.DeviceContacts
 import `in`.binkgo.atria.media.LocalMedia
 import `in`.binkgo.atria.media.MediaPermissions
@@ -61,6 +62,11 @@ import `in`.binkgo.atria.ui.dialer.DialerScreen
 import `in`.binkgo.atria.ui.dialer.DialerViewModel
 import `in`.binkgo.atria.ui.today.TodayScreen
 import `in`.binkgo.atria.ui.today.TodayViewModel
+import `in`.binkgo.atria.ui.money.BillDetailScreen
+import `in`.binkgo.atria.ui.money.BillFormScreen
+import `in`.binkgo.atria.ui.money.MoneyScreen
+import `in`.binkgo.atria.ui.money.MoneyViewModel
+import `in`.binkgo.atria.ui.money.PayDialog
 import `in`.binkgo.atria.ui.gallery.MediaViewer
 import `in`.binkgo.atria.ui.AppScreen
 import `in`.binkgo.atria.ui.AppUiState
@@ -95,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private val calendar: CalendarViewModel by viewModels()
     private val dialer: DialerViewModel by viewModels()
     private val wish: WishViewModel by viewModels()
+    private val money: MoneyViewModel by viewModels()
 
     /**
      * The occasion a launch intent asked to open — the notification's content
@@ -114,6 +121,10 @@ class MainActivity : ComponentActivity() {
      */
     private val wishRequests = MutableStateFlow<WishIntentRequest?>(null)
 
+    /** A notification only requests a screen; the server resolves the owned bill before payment. */
+    private data class BillRequest(val payBillId: String?)
+    private val billRequests = MutableStateFlow<BillRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -128,6 +139,7 @@ class MainActivity : ComponentActivity() {
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         ) {
             consumeWishIntent(intent)
+            consumeBillIntent(intent)
         }
         setContent {
             val darkTheme = isSystemInDarkTheme()
@@ -262,7 +274,21 @@ class MainActivity : ComponentActivity() {
                     // anything, and a queue that outlived its owner would
                     // upload one person's photos into another's Atria.
                     val signedInUserId = (state as? AppUiState.Drive)?.user?.id
-                    LaunchedEffect(signedInUserId) {
+                    var billNotificationOwner by remember { mutableStateOf<String?>(null) }
+                    LaunchedEffect(signedInUserId, state is AppUiState.SignedOut) {
+                        // Keep a valid reminder across an ordinary process restart.
+                        // Clear it once the known account leaves or restore proves
+                        // there is no session, so names from one account never sit
+                        // in the shade while another account uses the app.
+                        if (
+                            state is AppUiState.SignedOut ||
+                                (billNotificationOwner != null && billNotificationOwner != signedInUserId)
+                        ) {
+                            BillNotifications.cancel(this@MainActivity)
+                        }
+                        billNotificationOwner = signedInUserId
+                        money.resetForAccount(signedInUserId)
+                        today.resetForAccount(signedInUserId)
                         signedInUserId?.let(gallery::onSignedInUserChanged)
                     }
 
@@ -416,6 +442,15 @@ class MainActivity : ComponentActivity() {
                                 // the request.
                             }
 
+                            val billRequest by billRequests.collectAsState()
+                            LaunchedEffect(billRequest) {
+                                val request = billRequest ?: return@LaunchedEffect
+                                tab = Tab.Money
+                                gallery.closeViewer()
+                                request.payBillId?.let(money::startPayById)
+                                billRequests.value = null
+                            }
+
                             val viewing = galleryState.viewing
                             // Replaces the shell rather than layering over it,
                             // so the tab bar is genuinely gone: this is a
@@ -473,6 +508,11 @@ class MainActivity : ComponentActivity() {
                                             onWish = { o ->
                                                 openWish(WishTarget(o.contactId, o.kind, o.label))
                                             },
+                                            onPayBill = money::startPay,
+                                            onOpenBill = { bill ->
+                                                money.openDetail(bill)
+                                                tab = Tab.Money
+                                            },
                                             padding = padding,
                                         )
                                     },
@@ -494,6 +534,22 @@ class MainActivity : ComponentActivity() {
                                             onToggleSelection = contacts::toggleSelection,
                                             onClearSelection = contacts::clearSelection,
                                             onDeleteSelected = contacts::deleteSelected,
+                                            padding = padding,
+                                        )
+                                    },
+                                    money = { padding ->
+                                        val moneyState by money.state.collectAsState()
+                                        LaunchedEffect(Unit) { money.refresh() }
+                                        MoneyScreen(
+                                            state = moneyState,
+                                            onRefresh = money::refresh,
+                                            onOpenBill = money::openDetail,
+                                            onPay = money::startPay,
+                                            onAdd = {
+                                                onBackupQueued()
+                                                money.startCreate()
+                                            },
+                                            onOpenUdhar = { tab = Tab.Today },
                                             padding = padding,
                                         )
                                     },
@@ -896,6 +952,52 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
 
+                                // Shared by Today, Money and notification taps, with the
+                                // form above detail and the payment dialog above both.
+                                val moneyOverlay by money.state.collectAsState()
+                                val moneyRevision by money.revision.collectAsState()
+                                LaunchedEffect(moneyRevision) {
+                                    if (moneyRevision > 0) today.refresh()
+                                }
+                                LaunchedEffect(moneyOverlay.message) {
+                                    moneyOverlay.message?.let { text ->
+                                        Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
+                                        money.messageShown()
+                                    }
+                                }
+                                moneyOverlay.detail?.let { detail ->
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        BillDetailScreen(
+                                            detail = detail,
+                                            onBack = money::closeDetail,
+                                            onPay = money::startPay,
+                                            onEdit = money::startEdit,
+                                            onUndo = money::undo,
+                                            onDelete = money::delete,
+                                        )
+                                    }
+                                }
+                                moneyOverlay.draft?.let { draft ->
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        BillFormScreen(
+                                            draft = draft,
+                                            saving = moneyOverlay.saving,
+                                            onChange = money::editDraft,
+                                            onSave = money::saveDraft,
+                                            onCancel = money::cancelDraft,
+                                            onDelete = if (draft.isNew) null else money::deleteDraft,
+                                        )
+                                    }
+                                }
+                                moneyOverlay.pay?.let { pay ->
+                                    PayDialog(
+                                        draft = pay,
+                                        onChange = money::editPay,
+                                        onConfirm = money::confirmPay,
+                                        onDismiss = money::cancelPay,
+                                    )
+                                }
+
                                 // Last, so it draws — and receives back
                                 // presses — over every overlay above:
                                 // contact detail, the dialer, the calendar,
@@ -1036,6 +1138,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeWishIntent(intent)
+        consumeBillIntent(intent)
     }
 
     /**
@@ -1059,10 +1162,22 @@ class MainActivity : ComponentActivity() {
         wishRequests.value = WishIntentRequest(contactId, kind)
     }
 
+    /** Remove consumed extras so rotation cannot reopen a dismissed payment dialog. */
+    private fun consumeBillIntent(intent: Intent) {
+        val payBillId = intent.getStringExtra(EXTRA_PAY_BILL)
+        val openMoney = intent.getBooleanExtra(EXTRA_OPEN_MONEY, false)
+        if (payBillId == null && !openMoney) return
+        intent.removeExtra(EXTRA_PAY_BILL)
+        intent.removeExtra(EXTRA_OPEN_MONEY)
+        billRequests.value = BillRequest(payBillId)
+    }
+
     companion object {
         const val EXTRA_WISH_CONTACT = "wish_contact"
         const val EXTRA_WISH_KIND = "wish_kind"
         const val EXTRA_WISH_LABEL = "wish_label"
+        const val EXTRA_PAY_BILL = "pay_bill"
+        const val EXTRA_OPEN_MONEY = "open_money"
     }
 }
 
