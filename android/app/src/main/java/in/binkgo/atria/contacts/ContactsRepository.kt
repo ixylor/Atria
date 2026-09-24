@@ -198,7 +198,7 @@ class ContactsRepository(private val api: ApiClient) {
         return ContactPage(contacts = parsed.contacts, nextCursor = parsed.nextCursor, total = parsed.total)
     }
 
-    suspend fun detail(id: String): ContactDetail? = unwrap(api.get("/api/contacts/$id"))
+    suspend fun detail(id: String): ContactDetail? = unwrap(api.get("/api/contacts/${encode(id)}"))
 
     suspend fun create(input: ContactInput): ContactDetail? =
         unwrap(api.postJson("/api/contacts", json.encodeToString(bodyOf(input))))

@@ -106,7 +106,10 @@ class WishViewModel(application: Application) : AndroidViewModel(application) {
     fun retry() {
         val target = _state.value.target ?: return
         loadJob?.cancel()
-        _state.update { it.copy(loading = true) }
+        // Cleared here, not just left to applyLoad's next success: while the
+        // retry is in flight the screen should show the loading indicator,
+        // not the same failed state it's trying to get out of.
+        _state.update { it.copy(loading = true, loadFailed = false) }
         loadJob = viewModelScope.launch { load(target) }
     }
 
@@ -129,16 +132,23 @@ class WishViewModel(application: Application) : AndroidViewModel(application) {
      * Only called once the message has actually gone out (WhatsApp/SMS
      * opened, or the text copied), so a wish that was merely viewed never
      * counts as sent.
+     *
+     * Runs in [viewModelScope] rather than the caller's own scope: the
+     * caller here is `MainActivity`, and closing the wish screen right after
+     * calling this — which every caller does — would cancel a coroutine
+     * scoped to the Activity before the write ever reached disk.
      */
-    suspend fun markSent() {
+    fun markSent() {
         val target = _state.value.target ?: return
-        val year = wishYear()
-        WishedStore.markWished(
-            getApplication(),
-            WishedStore.key(target.contactId, target.kind, target.label, year),
-            year,
-        )
-        refreshWished()
+        viewModelScope.launch {
+            val year = wishYear()
+            WishedStore.markWished(
+                getApplication(),
+                WishedStore.key(target.contactId, target.kind, target.label, year),
+                year,
+            )
+            refreshWished()
+        }
     }
 
     fun refreshWished() {

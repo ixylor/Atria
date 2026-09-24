@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -178,6 +180,11 @@ private fun SendTo(state: WishUiState, onPhone: (String) -> Unit, onRetry: () ->
             state.phones.size > 1 -> PhonePicker(state.phones, state.phone, onPhone)
             state.phones.size == 1 ->
                 Text(state.phones.first().value, style = MaterialTheme.typography.bodyMedium)
+            // Checked before loadFailed/no-number below: those two answer
+            // "how did the load end", and while it's still in flight neither
+            // has an answer yet — showing one anyway is what flashed "No
+            // number saved" for an instant on every open.
+            state.loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             state.loadFailed ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
