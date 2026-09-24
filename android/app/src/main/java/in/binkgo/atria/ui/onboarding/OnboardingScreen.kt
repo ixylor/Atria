@@ -1,5 +1,9 @@
 package `in`.binkgo.atria.ui.onboarding
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import `in`.binkgo.atria.BuildConfig
@@ -184,7 +191,7 @@ fun OnboardingScreen(
  */
 @Composable
 private fun Steps() {
-    val bot = BuildConfig.TELEGRAM_BOT_USERNAME
+    val bot = BuildConfig.TELEGRAM_BOT_USERNAME.removePrefix("@")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Step(1, "Create a channel in Telegram, or open one you already have.")
         // Naming the bot is far easier to follow, but a build without the name
@@ -194,7 +201,43 @@ private fun Steps() {
             if (bot.isBlank()) "Add the Atria bot to that channel as an admin."
             else "Add @$bot to that channel as an admin.",
         )
+        if (bot.isNotBlank()) BotHandle("@$bot")
         Step(3, "Come back here and tap refresh.")
+    }
+}
+
+/**
+ * The bot's handle with a copy button, because the next thing the user does
+ * is paste it into Telegram's "add admin" search — where one mistyped letter
+ * finds a different bot, or none.
+ */
+@Composable
+private fun BotHandle(handle: String) {
+    val context = LocalContext.current
+    Row(
+        Modifier.padding(start = 20.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            handle,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        )
+        TextButton(
+            onClick = {
+                val clipboard = context.getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Bot username", handle))
+                // Android 13 and later show their own "copied" confirmation;
+                // saying it twice would stack two notices on one tap.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    Toast.makeText(context, "Copied $handle", Toast.LENGTH_SHORT).show()
+                }
+            }
+        ) {
+            Text("Copy")
+        }
     }
 }
 

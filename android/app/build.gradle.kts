@@ -30,12 +30,13 @@ android {
         )
 
         // The onboarding copy has to name the bot the user is adding to their
-        // channel. Blank by default so a fresh checkout builds without local
-        // config; the screen drops the name from its sentences when it is.
+        // channel. Defaults to the production bot so a plain build names it;
+        // -Patria.telegramBotUsername=... points a build at another bot, and
+        // an empty value makes the screen drop the name from its sentences.
         buildConfigField(
             "String",
             "TELEGRAM_BOT_USERNAME",
-            "\"${project.findProperty("atria.telegramBotUsername") ?: ""}\"",
+            "\"${project.findProperty("atria.telegramBotUsername") ?: "v1DriveBot"}\"",
         )
     }
 
