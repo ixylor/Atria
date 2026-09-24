@@ -46,7 +46,9 @@ import `in`.binkgo.atria.ui.calendar.timeLabel
 import `in`.binkgo.atria.ledger.ContactBalance
 import `in`.binkgo.atria.ledger.Money
 import `in`.binkgo.atria.ui.contacts.ContactAvatar
+import `in`.binkgo.atria.ui.contacts.localIsoDate
 import `in`.binkgo.atria.ui.contacts.rememberContactPhotoUrl
+import `in`.binkgo.atria.wishes.WishedStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,10 +89,15 @@ fun TodayScreen(
      * someone.
      */
     onOpenDialer: () -> Unit,
+    /** Keys already sent this year, per [WishedStore.key] — draws "Wished ✓" instead of the button. */
+    wished: Set<String>,
+    /** Opens the wish screen for this occasion. The Activity owns the screen; this tab only asks for it. */
+    onWish: (Occasion) -> Unit,
     padding: PaddingValues,
 ) {
     val photoUrl = rememberContactPhotoUrl()
     val heading = remember(state.today) { headingDate() }
+    val year = remember(state.today) { localIsoDate().take(4).toInt() }
 
     Box(Modifier.fillMaxSize().padding(padding)) {
     PullToRefreshBox(
@@ -192,6 +199,17 @@ fun TodayScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
+                        }
+                        if (WishedStore.key(occasion.contactId, occasion.kind, occasion.label, year) in
+                            wished
+                        ) {
+                            Text(
+                                "Wished ✓",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        } else {
+                            TextButton(onClick = { onWish(occasion) }) { Text("Wish") }
                         }
                     }
                 }

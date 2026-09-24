@@ -35,6 +35,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,6 +76,7 @@ import `in`.binkgo.atria.contacts.PartialDate
 import `in`.binkgo.atria.ledger.LedgerEntry
 import `in`.binkgo.atria.ledger.Money
 import `in`.binkgo.atria.ui.theme.AtriaBrand
+import `in`.binkgo.atria.ui.wishes.WishTarget
 
 /**
  * One person, full screen.
@@ -102,6 +104,9 @@ fun ContactDetailScreen(
     /** Opens the system image picker. The Activity owns intents; this screen never does. */
     onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
+    /** Non-null only when this contact has an occasion today — the reason the Wish button exists at all. */
+    todayOccasion: WishTarget?,
+    onWish: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
 
@@ -254,6 +259,8 @@ fun ContactDetailScreen(
             photoBusy = state.photoSaving,
             onPickPhoto = onPickPhoto,
             onRemovePhoto = onRemovePhoto,
+            showWish = todayOccasion != null,
+            onWish = onWish,
         )
     }
 
@@ -794,6 +801,9 @@ private fun ProfileTopBar(
     photoBusy: Boolean,
     onPickPhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
+    /** Whether this contact has an occasion today — the only time the Wish button appears here. */
+    showWish: Boolean,
+    onWish: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -840,6 +850,13 @@ private fun ProfileTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+
+            if (showWish) {
+                FilledTonalButton(onClick = onWish, shape = MaterialTheme.shapes.small) {
+                    Text("Wish")
+                }
+                Spacer(Modifier.width(4.dp))
+            }
 
             Box {
                 IconButton(onClick = { menuOpen = true }) {

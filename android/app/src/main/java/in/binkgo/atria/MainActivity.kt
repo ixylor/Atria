@@ -2,6 +2,8 @@ package `in`.binkgo.atria
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -15,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,6 +79,12 @@ import `in`.binkgo.atria.ui.onboarding.OnboardingScreen
 import `in`.binkgo.atria.ui.onboarding.OnboardingViewModel
 import `in`.binkgo.atria.ui.theme.SystemBarIcons
 import `in`.binkgo.atria.ui.theme.AtriaTheme
+import `in`.binkgo.atria.ui.wishes.WishScreen
+import `in`.binkgo.atria.ui.wishes.WishTarget
+import `in`.binkgo.atria.ui.wishes.WishViewModel
+import `in`.binkgo.atria.wishes.WhatsAppNumber
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AppViewModel by viewModels()
@@ -87,10 +96,23 @@ class MainActivity : ComponentActivity() {
     private val today: TodayViewModel by viewModels()
     private val calendar: CalendarViewModel by viewModels()
     private val dialer: DialerViewModel by viewModels()
+    private val wish: WishViewModel by viewModels()
+
+    /**
+     * The occasion a launch intent asked to open — the notification's content
+     * intent, most often. A `StateFlow` rather than acting on the intent
+     * directly: [onCreate] can run before the signed-in content has composed
+     * even once, and opening the wish screen before there is a session to
+     * load the contact against would either crash or open on nothing. The
+     * signed-in content consumes this itself, once it exists, and only then
+     * is it cleared.
+     */
+    private val wishRequests = MutableStateFlow<WishTarget?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        consumeWishIntent(intent)
         setContent {
             val darkTheme = isSystemInDarkTheme()
             AtriaTheme(darkTheme = darkTheme) {
@@ -297,6 +319,20 @@ class MainActivity : ComponentActivity() {
                         drive = {
                             val drive = state as AppUiState.Drive
 
+                            // The wish screen, opened from the notification,
+                            // Today or a contact. rememberSaveable so a
+                            // rotation mid-wish doesn't drop back to whatever
+                            // tab was underneath.
+                            var showWish by rememberSaveable { mutableStateOf(false) }
+                            val wishRequest by wishRequests.collectAsState()
+                            LaunchedEffect(wishRequest) {
+                                wishRequest?.let { target ->
+                                    wish.open(target)
+                                    showWish = true
+                                    wishRequests.value = null
+                                }
+                            }
+
                             val viewing = galleryState.viewing
                             // Replaces the shell rather than layering over it,
                             // so the tab bar is genuinely gone: this is a
@@ -330,12 +366,16 @@ class MainActivity : ComponentActivity() {
                                     outstandingCount = galleryState.outstandingCount,
                                     today = { padding ->
                                         val todayState by today.state.collectAsState()
+                                        val wishedToday by wish.wishedToday.collectAsState()
 
                                         // Read on first show rather than at
                                         // launch, and refreshed whenever the tab
                                         // is returned to: a birthday list that is
                                         // a day stale is worse than no list.
-                                        LaunchedEffect(Unit) { today.refresh() }
+                                        LaunchedEffect(Unit) {
+                                            today.refresh()
+                                            wish.refreshWished()
+                                        }
 
                                         TodayScreen(
                                             state = todayState,
@@ -346,6 +386,11 @@ class MainActivity : ComponentActivity() {
                                             onRefresh = today::refresh,
                                             onOpenCalendar = { showCalendar = true },
                                             onOpenDialer = { showDialer = true },
+                                            wished = wishedToday,
+                                            onWish = { o ->
+                                                wish.open(WishTarget(o.contactId, o.kind, o.label))
+                                                showWish = true
+                                            },
                                             padding = padding,
                                         )
                                     },
@@ -510,6 +555,11 @@ class MainActivity : ComponentActivity() {
                                 }
 
                                 val contactsState by contacts.state.collectAsState()
+                                // Same source Today reads from, so a contact
+                                // opened without ever visiting that tab still
+                                // gets the right Wish button — see
+                                // `todayOccasion` below.
+                                val todayStateForDetail by today.state.collectAsState()
 
                                 LaunchedEffect(contactsState.message) {
                                     contactsState.message?.let { text ->
@@ -573,6 +623,104 @@ class MainActivity : ComponentActivity() {
                                             onFindDuplicates = contactBackup::findDuplicates,
                                             onRemoveDuplicates = contactBackup::removeDuplicates,
                                             onBack = { showContactBackup = false },
+                                        )
+                                    }
+                                }
+
+                                if (showWish) {
+                                    val wishState by wish.state.collectAsState()
+
+                                    BackHandler { showWish = false }
+
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        WishScreen(
+                                            state = wishState,
+                                            onBack = { showWish = false },
+                                            onSwitch = { o ->
+                                                wish.switchTo(WishTarget(o.contactId, o.kind, o.label))
+                                            },
+                                            onTemplate = wish::pickTemplate,
+                                            onMessage = wish::editMessage,
+                                            onPhone = wish::pickPhone,
+                                            onRetry = wish::retry,
+                                            onWhatsApp = {
+                                                val digits = wishState.whatsAppDigits
+                                                if (digits != null) {
+                                                    try {
+                                                        startActivity(
+                                                            Intent(
+                                                                Intent.ACTION_VIEW,
+                                                                Uri.parse(
+                                                                    WhatsAppNumber.url(
+                                                                        digits,
+                                                                        wishState.message,
+                                                                    )
+                                                                ),
+                                                            )
+                                                        )
+                                                    } catch (_: ActivityNotFoundException) {
+                                                        Toast.makeText(
+                                                                this@MainActivity,
+                                                                "Couldn't open WhatsApp",
+                                                                Toast.LENGTH_SHORT,
+                                                            )
+                                                            .show()
+                                                    }
+                                                }
+                                                lifecycleScope.launch { wish.markSent() }
+                                                showWish = false
+                                            },
+                                            onSms = {
+                                                val phone = wishState.phone
+                                                if (phone != null) {
+                                                    try {
+                                                        startActivity(
+                                                            Intent(
+                                                                    Intent.ACTION_SENDTO,
+                                                                    Uri.parse(
+                                                                        "smsto:" + Uri.encode(phone)
+                                                                    ),
+                                                                )
+                                                                .putExtra(
+                                                                    "sms_body",
+                                                                    wishState.message,
+                                                                )
+                                                        )
+                                                    } catch (_: ActivityNotFoundException) {
+                                                        Toast.makeText(
+                                                                this@MainActivity,
+                                                                "No messaging app installed",
+                                                                Toast.LENGTH_SHORT,
+                                                            )
+                                                            .show()
+                                                    }
+                                                }
+                                                lifecycleScope.launch { wish.markSent() }
+                                                showWish = false
+                                            },
+                                            onCopy = {
+                                                val clipboard =
+                                                    getSystemService(ClipboardManager::class.java)
+                                                clipboard?.setPrimaryClip(
+                                                    ClipData.newPlainText(
+                                                        "Wish",
+                                                        wishState.message,
+                                                    )
+                                                )
+                                                // Android 13+ shows its own
+                                                // "copied" confirmation, same as
+                                                // the bot handle copy above.
+                                                if (Build.VERSION.SDK_INT <
+                                                    Build.VERSION_CODES.TIRAMISU
+                                                ) {
+                                                    Toast.makeText(
+                                                            this@MainActivity,
+                                                            "Copied",
+                                                            Toast.LENGTH_SHORT,
+                                                        )
+                                                        .show()
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -742,6 +890,22 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             },
                                             onRemovePhoto = contacts::removePhoto,
+                                            todayOccasion =
+                                                contactsState.open?.let { detail ->
+                                                    todayStateForDetail.todayOccasions
+                                                        .firstOrNull { it.contactId == detail.id }
+                                                        ?.let { o -> WishTarget(o.contactId, o.kind, o.label) }
+                                                },
+                                            onWish = {
+                                                val o =
+                                                    todayStateForDetail.todayOccasions.firstOrNull {
+                                                        it.contactId == contactsState.open?.id
+                                                    }
+                                                if (o != null) {
+                                                    wish.open(WishTarget(o.contactId, o.kind, o.label))
+                                                    showWish = true
+                                                }
+                                            },
                                         )
                                     }
                                 }
@@ -751,6 +915,41 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * `FLAG_ACTIVITY_SINGLE_TOP` on the notification's content intent is
+     * enough for this to fire instead of a fresh [onCreate] while the app is
+     * already open, since `MainActivity` is a single, standard-launch-mode
+     * activity that is always the one at the top of its own task.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeWishIntent(intent)
+    }
+
+    /**
+     * Turns the three wish extras into a [WishTarget] and queues it in
+     * [wishRequests], then strips them from [intent]. Stripping matters
+     * because [intent] (via [getIntent]) survives a rotation — without this a
+     * screen the user has already backed out of would reopen on the next
+     * configuration change.
+     */
+    private fun consumeWishIntent(intent: Intent) {
+        val contactId = intent.getStringExtra(EXTRA_WISH_CONTACT) ?: return
+        val kind = intent.getStringExtra(EXTRA_WISH_KIND) ?: return
+        val label = intent.getStringExtra(EXTRA_WISH_LABEL)
+        intent.removeExtra(EXTRA_WISH_CONTACT)
+        intent.removeExtra(EXTRA_WISH_KIND)
+        intent.removeExtra(EXTRA_WISH_LABEL)
+        wishRequests.value = WishTarget(contactId, kind, label)
+    }
+
+    companion object {
+        const val EXTRA_WISH_CONTACT = "wish_contact"
+        const val EXTRA_WISH_KIND = "wish_kind"
+        const val EXTRA_WISH_LABEL = "wish_label"
     }
 }
 

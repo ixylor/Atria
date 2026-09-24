@@ -49,6 +49,11 @@ object OccasionNotifications {
      * items to dismiss, and reusing the id means a second run on the same day
      * replaces the first rather than stacking a duplicate beside it.
      *
+     * Tapping it opens the wish screen for the first occasion — the one the
+     * title names, and, on a multi-occasion day, the first line of the
+     * expanded list. The others that day are one switcher chip away from
+     * there rather than each getting their own notification or extra.
+     *
      * Silent on failure, for the same reason the backup notification is: a
      * notification that cannot be drawn — permission denied, channel blocked,
      * the shade full — is not a reason to fail a worker that did its job.
@@ -61,11 +66,28 @@ object OccasionNotifications {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
 
+        // Tapping the notification opens the wish screen straight away, for
+        // the first occasion of the day — the one the title (and, expanded,
+        // the top line) is actually about. Any others are reachable from
+        // there via the switcher chips, so there is no need to pick one intent
+        // per person.
+        val first = occasions.first()
+        val contentIntent =
+            Intent(context, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_WISH_CONTACT, first.contactId)
+                putExtra(MainActivity.EXTRA_WISH_KIND, first.kind)
+                putExtra(MainActivity.EXTRA_WISH_LABEL, first.label)
+                // SINGLE_TOP so a tap while the app is already open is routed
+                // through onNewIntent instead of a second instance; CLEAR_TOP
+                // so it lands on top of whatever screen was showing rather
+                // than stacking behind it.
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
         val open =
             PendingIntent.getActivity(
                 context,
                 0,
-                Intent(context, MainActivity::class.java),
+                contentIntent,
                 // IMMUTABLE is required from API 31 and correct everywhere: the
                 // intent carries nothing a recipient should be able to rewrite.
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
