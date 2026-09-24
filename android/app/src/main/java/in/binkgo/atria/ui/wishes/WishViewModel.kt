@@ -15,6 +15,7 @@ import `in`.binkgo.atria.wishes.WishKind
 import `in`.binkgo.atria.wishes.WishTemplate
 import `in`.binkgo.atria.wishes.WishTemplates
 import `in`.binkgo.atria.wishes.WishedStore
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,30 +70,58 @@ class WishViewModel(application: Application) : AndroidViewModel(application) {
     private val _wishedToday = MutableStateFlow<Set<String>>(emptySet())
     val wishedToday: StateFlow<Set<String>> = _wishedToday.asStateFlow()
 
+    /**
+     * The in-flight [load], cancelled by every fresh [open]/[retry] so a slow
+     * first answer can never land after a faster second one and overwrite the
+     * target the user actually switched to.
+     */
+    private var loadJob: Job? = null
+
+    /**
+     * True once the user has hand-edited the message for the current target.
+     * A [retry] after a failed load must not clobber typed text with the
+     * template default — this is what [applyLoad] checks to decide which one
+     * wins.
+     */
+    private var edited = false
+
     init {
         refreshWished()
     }
 
     fun open(target: WishTarget) {
+        loadJob?.cancel()
+        edited = false
         _state.value = WishUiState(target = target, loading = true)
-        viewModelScope.launch { load(target) }
+        loadJob = viewModelScope.launch { load(target) }
     }
 
     /** Same as [open] — a different target is simply a different page to load. */
     fun switchTo(target: WishTarget) = open(target)
 
+    /**
+     * Re-runs the load for the same target without resetting the screen, so a
+     * message the user already typed survives a failed load being retried.
+     */
     fun retry() {
-        _state.value.target?.let { open(it) }
+        val target = _state.value.target ?: return
+        loadJob?.cancel()
+        _state.update { it.copy(loading = true) }
+        loadJob = viewModelScope.launch { load(target) }
     }
 
     fun pickTemplate(index: Int) {
         val templates = _state.value.templates
         if (index !in templates.indices) return
+        edited = false
         _state.update { it.copy(templateIndex = index, message = templates[index].text) }
     }
 
     /** Free-hand edits don't move [WishUiState.templateIndex] — the chips just stop matching. */
-    fun editMessage(text: String) = _state.update { it.copy(message = text) }
+    fun editMessage(text: String) {
+        edited = true
+        _state.update { it.copy(message = text) }
+    }
 
     fun pickPhone(value: String) = _state.update { it.copy(phone = value) }
 
@@ -119,12 +148,22 @@ class WishViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun load(target: WishTarget) = coroutineScope {
-        val detailAsync = async { runCatching { contacts.detail(target.contactId) }.getOrNull() }
+        val detailAsync = async { contacts.detail(target.contactId) }
         val todayAsync = async { occasions.upcoming(0, localIsoDate()) }
         applyLoad(target, detailAsync.await(), todayAsync.await())
     }
 
+    /**
+     * Guarded by target equality rather than trusting the caller: [open] and
+     * [retry] both cancel the previous [loadJob] before starting a new one,
+     * but cancellation isn't instant, so a load already past its last
+     * suspension point can still reach here for a target the user has since
+     * left. Applying it then would overwrite whatever the current target has
+     * already shown.
+     */
     private fun applyLoad(target: WishTarget, detail: ContactDetail?, today: List<Occasion>?) {
+        if (_state.value.target != target) return
+
         val matching =
             today?.firstOrNull {
                 it.contactId == target.contactId && it.kind == target.kind && it.label == target.label
@@ -154,7 +193,10 @@ class WishViewModel(application: Application) : AndroidViewModel(application) {
                 others = others,
                 templates = templates,
                 templateIndex = 0,
-                message = templates.firstOrNull()?.text ?: "",
+                // A reload (retry) of the same target keeps whatever the user
+                // already typed instead of stomping it with the template
+                // default — see `edited`.
+                message = if (edited) it.message else templates.firstOrNull()?.text ?: "",
                 phones = detail?.let { d -> WishTemplates.phones(d.fields) } ?: emptyList(),
                 phone = detail?.let { d -> WishTemplates.defaultPhone(d.fields)?.value },
                 loading = false,
