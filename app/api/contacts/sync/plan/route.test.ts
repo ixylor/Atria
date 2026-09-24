@@ -28,7 +28,7 @@ const entries = [
 
 beforeEach(() => {
   getApiSession.mockResolvedValue({ user: { id: "user-1" } })
-  planSync.mockResolvedValue([])
+  planSync.mockResolvedValue({ stale: [], adopted: 0 })
 })
 
 afterEach(() => vi.clearAllMocks())
@@ -46,14 +46,14 @@ describe("POST /api/contacts/sync/plan", () => {
     const response = await POST(post({ entries }))
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ stale: [] })
+    expect(await response.json()).toEqual({ stale: [], adopted: 0 })
     expect(planSync).toHaveBeenCalledWith("user-1", entries)
   })
 
   it("returns the keys the server needs in full", async () => {
-    planSync.mockResolvedValue(["device-1:b"])
+    planSync.mockResolvedValue({ stale: ["device-1:b"], adopted: 0 })
 
-    expect(await (await POST(post({ entries }))).json()).toEqual({ stale: ["device-1:b"] })
+    expect(await (await POST(post({ entries }))).json()).toEqual({ stale: ["device-1:b"], adopted: 0 })
   })
 
   it("accepts an empty phone", async () => {

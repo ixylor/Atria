@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import `in`.binkgo.atria.AppGraph
 
 /**
@@ -68,18 +69,36 @@ class ContactSyncWorker(appContext: Context, params: WorkerParameters) :
                 // Null is "the server did not answer" — offline, or a lapsed
                 // session. Retry, because the address book is unchanged and the
                 // same request will work later.
-                planned?.toSet() ?: return Result.retry()
+                planned?.stale?.toSet() ?: return Result.retry()
             }
 
-        if (staleKeys.isEmpty()) return Result.success()
-
         val stale = contacts.filter { it.sourceKey in staleKeys }
+
+        // What the backup page shows once this finishes. Everything the plan
+        // did not ask for is, by definition, already on the server unchanged.
+        var created = 0
+        var updated = 0
+        var skipped = 0
+        var alreadyBackedUp = contacts.size - stale.size
+        fun summary() =
+            workDataOf(
+                OUT_TOTAL to contacts.size,
+                OUT_CREATED to created,
+                OUT_UPDATED to updated,
+                OUT_SKIPPED to skipped,
+                OUT_ALREADY to alreadyBackedUp,
+            )
+
+        if (stale.isEmpty()) return Result.success(summary())
 
         // Batched so one push is a request the server can hold in memory and a
         // phone on a slow connection can finish. A partial run is safe: the
         // batches already accepted are recorded server-side, so a retry after a
         // failure mid-way re-plans and sends only what is still missing.
-        for (batch in stale.chunked(BATCH_SIZE)) {
+        for ((index, batch) in stale.chunked(BATCH_SIZE).withIndex()) {
+            setProgress(
+                workDataOf(PROGRESS_DONE to index * BATCH_SIZE, PROGRESS_OF to stale.size)
+            )
             val result =
                 try {
                     repo.pushSync(
@@ -92,15 +111,28 @@ class ContactSyncWorker(appContext: Context, params: WorkerParameters) :
                 }
 
             if (result == null) return Result.retry()
+
+            created += result.created
+            updated += result.updated
+            skipped += result.skipped
+            alreadyBackedUp += result.alreadyBackedUp
         }
 
-        return Result.success()
+        return Result.success(summary())
     }
 
     companion object {
         const val UNIQUE_NAME = "contact-sync"
         const val PERIODIC_NAME = "contact-sync-periodic"
         const val KEY_FORCE = "force"
+
+        const val PROGRESS_DONE = "done"
+        const val PROGRESS_OF = "of"
+        const val OUT_TOTAL = "total"
+        const val OUT_CREATED = "created"
+        const val OUT_UPDATED = "updated"
+        const val OUT_SKIPPED = "skipped"
+        const val OUT_ALREADY = "alreadyBackedUp"
 
         private const val BATCH_SIZE = 200
         private const val TAG = "ContactSyncWorker"

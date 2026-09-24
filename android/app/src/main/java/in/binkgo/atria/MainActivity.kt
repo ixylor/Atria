@@ -45,6 +45,8 @@ import `in`.binkgo.atria.contacts.DeviceContacts
 import `in`.binkgo.atria.media.LocalMedia
 import `in`.binkgo.atria.media.MediaPermissions
 import `in`.binkgo.atria.occasions.OccasionScheduler
+import `in`.binkgo.atria.ui.contacts.ContactBackupScreen
+import `in`.binkgo.atria.ui.contacts.ContactBackupViewModel
 import `in`.binkgo.atria.ui.contacts.ContactDetailScreen
 import `in`.binkgo.atria.ui.contacts.ContactEditScreen
 import `in`.binkgo.atria.ui.contacts.ContactsScreen
@@ -81,6 +83,7 @@ class MainActivity : ComponentActivity() {
     private val onboarding: OnboardingViewModel by viewModels()
     private val remoteGallery: RemoteGalleryViewModel by viewModels()
     private val contacts: ContactsViewModel by viewModels()
+    private val contactBackup: ContactBackupViewModel by viewModels()
     private val today: TodayViewModel by viewModels()
     private val calendar: CalendarViewModel by viewModels()
     private val dialer: DialerViewModel by viewModels()
@@ -159,6 +162,10 @@ class MainActivity : ComponentActivity() {
                     // position, same as the dialer and the calendar.
                     var showBackupFolders by rememberSaveable { mutableStateOf(false) }
 
+                    // Contact backup, opened from the settings tab, for the
+                    // same reasons as the folder list above.
+                    var showContactBackup by rememberSaveable { mutableStateOf(false) }
+
 
                     var contactsGranted by
                         remember { mutableStateOf(DeviceContacts.granted(this@MainActivity)) }
@@ -167,11 +174,15 @@ class MainActivity : ComponentActivity() {
                             ActivityResultContracts.RequestPermission()
                         ) { granted ->
                             contactsGranted = granted
-                            // Syncing straight away is the point of having just
-                            // said yes; waiting for tomorrow's periodic run
-                            // would make the permission look like it did
-                            // nothing.
-                            if (granted) ContactSyncScheduler.syncNow(this@MainActivity)
+                            // Backing up straight away is the point of having
+                            // just said yes; waiting for tomorrow's periodic
+                            // run would make the permission look like it did
+                            // nothing. Through the backup page's view model so
+                            // the page it was granted from shows the run.
+                            if (granted) {
+                                ContactSyncScheduler.ensurePeriodic(this@MainActivity)
+                                contactBackup.backUp(force = false)
+                            }
                         }
 
                     // Photo Picker rather than a storage permission: it hands
@@ -419,13 +430,10 @@ class MainActivity : ComponentActivity() {
                                                 viewModel.restore()
                                             },
                                             contactsPermissionGranted = contactsGranted,
-                                            onGrantContacts = {
-                                                contactsPermissionLauncher.launch(
-                                                    DeviceContacts.PERMISSION
-                                                )
+                                            onOpenContactBackup = {
+                                                showContactBackup = true
+                                                contactBackup.check()
                                             },
-                                            onSyncContacts = { contacts.syncNow(force = false) },
-                                            onResyncContacts = { contacts.syncNow(force = true) },
                                             refreshing = appRefreshing,
                                             onRefresh = viewModel::refreshSummary,
                                             padding = padding,
@@ -524,6 +532,47 @@ class MainActivity : ComponentActivity() {
                                             chosen = galleryState.autoBackup.folderIds,
                                             onToggle = gallery::toggleAutoBackupFolder,
                                             onBack = { showBackupFolders = false },
+                                        )
+                                    }
+                                }
+
+                                val backupState by contactBackup.state.collectAsState()
+
+                                // Nearly every message here follows a change to
+                                // the contacts themselves — a backup finished or
+                                // duplicates removed — so the Contacts tab is
+                                // told to re-read at the same moment. After a
+                                // failure that re-read is one wasted request.
+                                LaunchedEffect(backupState.message) {
+                                    backupState.message?.let { text ->
+                                        Toast.makeText(
+                                                this@MainActivity,
+                                                text,
+                                                Toast.LENGTH_LONG,
+                                            )
+                                            .show()
+                                        contacts.contactsChangedElsewhere()
+                                        contactBackup.messageShown()
+                                    }
+                                }
+
+                                if (showContactBackup) {
+                                    BackHandler { showContactBackup = false }
+
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        ContactBackupScreen(
+                                            state = backupState,
+                                            granted = contactsGranted,
+                                            onGrant = {
+                                                contactsPermissionLauncher.launch(
+                                                    DeviceContacts.PERMISSION
+                                                )
+                                            },
+                                            onCheck = contactBackup::check,
+                                            onBackUp = contactBackup::backUp,
+                                            onFindDuplicates = contactBackup::findDuplicates,
+                                            onRemoveDuplicates = contactBackup::removeDuplicates,
+                                            onBack = { showContactBackup = false },
                                         )
                                     }
                                 }

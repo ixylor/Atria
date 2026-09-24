@@ -9,7 +9,6 @@ import `in`.binkgo.atria.AppGraph
 import `in`.binkgo.atria.contacts.ContactDetail
 import `in`.binkgo.atria.contacts.ContactInput
 import `in`.binkgo.atria.contacts.ContactSummary
-import `in`.binkgo.atria.contacts.ContactSyncScheduler
 import `in`.binkgo.atria.contacts.ContactsRepository
 import android.net.Uri
 import `in`.binkgo.atria.contacts.ContactFieldDto
@@ -94,7 +93,6 @@ data class ContactsUiState(
      */
     val photoVersion: Int = 0,
     val message: String? = null,
-    val syncPermissionNeeded: Boolean = false,
     /** How many contacts match the current query, server-counted. Null until the first page answers. */
     val total: Int? = null,
     /** Ids the user has ticked. Selection mode is exactly "this is non-empty". */
@@ -731,41 +729,18 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         refresh()
     }
 
-    fun messageShown() = _state.update { it.copy(message = null, syncPermissionNeeded = false) }
+    fun messageShown() = _state.update { it.copy(message = null) }
 
     /**
-     * Asks the sync worker to run now.
-     *
-     * The permission is only reported, never requested: asking for it is an
-     * Activity's job, and a view model that could launch a dialog would make
-     * the request survive into places it has no business appearing.
-     *
-     * [force] is "Resync everything" — see `ContactSyncWorker`. Either way the
-     * message below is what gives the tap a visible result: enqueueing a
-     * background worker on its own leaves the button looking like it did
-     * nothing until the sync finishes minutes later.
+     * Contacts changed out of this view model's sight — a backup finished, or
+     * duplicates were removed on the backup page — so everything remembered
+     * here is now a guess. The caches are dropped and the list re-read, so a
+     * removed duplicate does not linger on the Contacts tab.
      */
-    fun syncNow(force: Boolean) {
-        val context = getApplication<Application>()
-        if (!DeviceContacts.granted(context)) {
-            _state.update { it.copy(syncPermissionNeeded = true) }
-            return
-        }
-
-        // A sync rewrites contacts in the background, out of this view model's
-        // sight, so everything remembered here is now a guess. Cleared rather
-        // than refetched: the worker decides when it is finished, and the next
-        // open will read whatever it left behind.
+    fun contactsChangedElsewhere() {
         detailCache.clear()
         ledgerCache.clear()
-
-        ContactSyncScheduler.syncNow(context, force = force)
-        _state.update {
-            it.copy(
-                message =
-                    if (force) "Resyncing everything…" else "Syncing this phone's contacts…"
-            )
-        }
+        refresh()
     }
 
     /**

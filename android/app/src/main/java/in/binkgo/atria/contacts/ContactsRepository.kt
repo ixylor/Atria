@@ -121,8 +121,31 @@ data class ContactInput(
 /** One contact's identity and change token, for the cheap half of a sync. */
 data class SyncEntry(val sourceKey: String, val sourceHash: String)
 
-/** What a push actually changed. Shown verbatim, so the three stay separate. */
-data class SyncResult(val created: Int, val updated: Int, val skipped: Int)
+/** What a push actually changed. Shown verbatim, so the counts stay separate. */
+data class SyncResult(
+    val created: Int,
+    val updated: Int,
+    val skipped: Int,
+    /** Linked to a contact Atria already held rather than stored a second time. */
+    val alreadyBackedUp: Int = 0,
+)
+
+/**
+ * The cheap half of a sync, answered. [adopted] contacts were recognised under
+ * a new key — after a reinstall, say — and re-linked instead of re-sent.
+ */
+data class SyncPlan(val stale: List<String>, val adopted: Int)
+
+/** One copy of a person, as the duplicates preview lists it. */
+@Serializable
+data class DuplicateContact(val id: String, val displayName: String, val phone: String? = null)
+
+/** One person stored more than once: the copy kept and the copies removed. */
+@Serializable
+data class DuplicateGroup(val keep: DuplicateContact, val remove: List<DuplicateContact> = emptyList())
+
+@Serializable
+data class DuplicateReport(val groups: List<DuplicateGroup> = emptyList(), val removable: Int = 0)
 
 @Serializable
 private data class ContactListBody(
@@ -133,10 +156,18 @@ private data class ContactListBody(
 
 @Serializable private data class ContactBody(val contact: ContactDetail)
 
-@Serializable private data class SyncPlanBody(val stale: List<String> = emptyList())
+@Serializable
+private data class SyncPlanBody(val stale: List<String> = emptyList(), val adopted: Int = 0)
+
+@Serializable private data class RemovedBody(val removed: Int = 0)
 
 @Serializable
-private data class SyncResultBody(val created: Int = 0, val updated: Int = 0, val skipped: Int = 0)
+private data class SyncResultBody(
+    val created: Int = 0,
+    val updated: Int = 0,
+    val skipped: Int = 0,
+    val alreadyBackedUp: Int = 0,
+)
 
 /**
  * Contacts, over the same endpoints the web uses.
@@ -224,7 +255,7 @@ class ContactsRepository(private val api: ApiClient) {
      * back stale. Sending every contact every time would move megabytes to
      * re-store what is already there.
      */
-    suspend fun planSync(entries: List<SyncEntry>): List<String>? {
+    suspend fun planSync(entries: List<SyncEntry>): SyncPlan? {
         val request = buildJsonObject {
             put(
                 "entries",
@@ -244,7 +275,24 @@ class ContactsRepository(private val api: ApiClient) {
         val body =
             (api.postJson("/api/contacts/sync/plan", request.toString()) as? ApiResult.Ok)?.body
                 ?: return null
-        return runCatching { json.decodeFromString<SyncPlanBody>(body).stale }.getOrNull()
+        val parsed = runCatching { json.decodeFromString<SyncPlanBody>(body) }.getOrNull()
+        return parsed?.let { SyncPlan(stale = it.stale, adopted = it.adopted) }
+    }
+
+    /** The same person stored more than once, without changing anything. */
+    suspend fun duplicates(): DuplicateReport? {
+        val body = (api.get("/api/contacts/duplicates") as? ApiResult.Ok)?.body ?: return null
+        return runCatching { json.decodeFromString<DuplicateReport>(body) }.getOrNull()
+    }
+
+    /**
+     * Removes every duplicate the server finds at the moment of the call — not
+     * the ones a preview listed, so a stale preview cannot delete someone who
+     * has stopped being a duplicate since. Answers how many went.
+     */
+    suspend fun removeDuplicates(): Int? {
+        val body = (api.postJson("/api/contacts/duplicates") as? ApiResult.Ok)?.body ?: return null
+        return runCatching { json.decodeFromString<RemovedBody>(body).removed }.getOrNull()
     }
 
     /**
@@ -287,6 +335,7 @@ class ContactsRepository(private val api: ApiClient) {
             created = parsed.created,
             updated = parsed.updated,
             skipped = parsed.skipped,
+            alreadyBackedUp = parsed.alreadyBackedUp,
         )
     }
 

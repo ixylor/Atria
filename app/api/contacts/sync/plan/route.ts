@@ -30,6 +30,10 @@ export const planBody = z.object({
  * one small request and zero writes. It is the same shape as `BackupIndex` on
  * the phone: ask what is already there, then send the difference.
  *
+ * Not quite read-only: a contact the server holds under an old key but the
+ * same hash is re-linked to the new key here (`adopted`), which is what stops
+ * a reinstall from re-uploading — and duplicating — the whole address book.
+ *
  * There is no `deviceId` field, despite the phone having one: it is already
  * embedded in every `sourceKey`, and a second copy would be a value the server
  * could disagree with.
@@ -41,5 +45,6 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = planBody.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return Response.json({ error: "invalid-body" }, { status: 400 })
 
-  return Response.json({ stale: await planSync(session.user.id, parsed.data.entries) })
+  const { stale, adopted } = await planSync(session.user.id, parsed.data.entries)
+  return Response.json({ stale, adopted })
 }

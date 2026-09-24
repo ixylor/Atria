@@ -38,7 +38,7 @@ const asha = {
 
 beforeEach(() => {
   getApiSession.mockResolvedValue({ user: { id: "user-1" } })
-  upsertSyncedContacts.mockResolvedValue({ created: 1, updated: 0 })
+  upsertSyncedContacts.mockResolvedValue({ created: 1, updated: 0, alreadyBackedUp: 0, deleted: 0 })
 })
 
 afterEach(() => vi.clearAllMocks())
@@ -55,7 +55,7 @@ describe("POST /api/contacts/sync", () => {
     const response = await POST(post({ contacts: [asha] }))
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ created: 1, updated: 0, skipped: 0 })
+    expect(await response.json()).toEqual({ created: 1, updated: 0, alreadyBackedUp: 0, skipped: 0 })
     expect(upsertSyncedContacts).toHaveBeenCalledWith("user-1", [
       expect.objectContaining({
         sourceKey: "device-1:lookup-a",
@@ -79,7 +79,7 @@ describe("POST /api/contacts/sync", () => {
   // Phones accumulate genuinely empty rows; refusing the whole batch over one
   // would leave the phone with no way forward.
   it("skips an unnameable contact instead of failing the batch", async () => {
-    upsertSyncedContacts.mockResolvedValue({ created: 1, updated: 0 })
+    upsertSyncedContacts.mockResolvedValue({ created: 1, updated: 0, alreadyBackedUp: 0, deleted: 0 })
 
     const response = await POST(
       post({
@@ -87,17 +87,17 @@ describe("POST /api/contacts/sync", () => {
       }),
     )
 
-    expect(await response.json()).toEqual({ created: 1, updated: 0, skipped: 1 })
+    expect(await response.json()).toEqual({ created: 1, updated: 0, alreadyBackedUp: 0, skipped: 1 })
     expect(upsertSyncedContacts.mock.calls[0][1]).toHaveLength(1)
   })
 
   it("accepts an empty batch without touching the database", async () => {
-    upsertSyncedContacts.mockResolvedValue({ created: 0, updated: 0 })
+    upsertSyncedContacts.mockResolvedValue({ created: 0, updated: 0, alreadyBackedUp: 0, deleted: 0 })
 
     const response = await POST(post({ contacts: [] }))
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ created: 0, updated: 0, skipped: 0 })
+    expect(await response.json()).toEqual({ created: 0, updated: 0, alreadyBackedUp: 0, skipped: 0 })
   })
 
   it("rejects a batch larger than one request may carry", async () => {

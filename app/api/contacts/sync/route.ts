@@ -53,7 +53,12 @@ export async function POST(request: Request): Promise<Response> {
     contacts.push({ ...input, sourceKey: row.sourceKey, sourceHash: row.sourceHash })
   }
 
-  const { created, updated } = await upsertSyncedContacts(session.user.id, contacts)
+  const { created, updated, alreadyBackedUp, deleted } = await upsertSyncedContacts(
+    session.user.id,
+    contacts,
+  )
 
-  return Response.json({ created, updated, skipped })
+  // A contact deleted in Atria is skipped too, from the phone's point of view:
+  // it was sent and deliberately not stored.
+  return Response.json({ created, updated, alreadyBackedUp, skipped: skipped + deleted })
 }

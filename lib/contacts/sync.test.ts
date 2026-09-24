@@ -66,3 +66,24 @@ describe("staleSourceKeys", () => {
     expect(staleSourceKeys(known, [{ sourceKey: "d1:a", sourceHash: "h1" }])).toEqual([])
   })
 })
+
+describe("staleSourceKeys with deleted contacts", () => {
+  // Removing a duplicate, or deleting a contact by hand, must survive the next
+  // sync of a phone that still has it.
+  it("never asks again for a key only a deleted contact carries", () => {
+    expect(
+      staleSourceKeys(new Map(), [{ sourceKey: "d1:a", sourceHash: "h1" }], new Set(["d1:a"])),
+    ).toEqual([])
+  })
+
+  // A live row with the same key wins: that key was re-used after a delete.
+  it("still compares a key that also has a live row", () => {
+    expect(
+      staleSourceKeys(
+        new Map([["d1:a", "h1"]]),
+        [{ sourceKey: "d1:a", sourceHash: "CHANGED" }],
+        new Set(["d1:a"]),
+      ),
+    ).toEqual(["d1:a"])
+  })
+})
