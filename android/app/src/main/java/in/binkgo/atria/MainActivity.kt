@@ -112,7 +112,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        consumeWishIntent(intent)
+        // Only a genuinely fresh launch — never a restore, and never Recents
+        // reopening a process the system killed. Both hand onCreate the same
+        // original intent the notification built, and without this guard a
+        // birthday from three days ago would pop the wish screen again on a
+        // tap that was only ever meant to reopen the app where it was left.
+        // onNewIntent has no such problem — it only ever fires for an intent
+        // actually delivered just now — so it keeps consuming unconditionally.
+        if (savedInstanceState == null &&
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+        ) {
+            consumeWishIntent(intent)
+        }
         setContent {
             val darkTheme = isSystemInDarkTheme()
             AtriaTheme(darkTheme = darkTheme) {
@@ -658,6 +669,16 @@ class MainActivity : ComponentActivity() {
                                                                 ),
                                                             )
                                                         )
+                                                        // Only reachable once
+                                                        // startActivity has
+                                                        // actually handed off
+                                                        // to WhatsApp — a
+                                                        // thrown
+                                                        // ActivityNotFoundException
+                                                        // must never be able
+                                                        // to tick this as sent.
+                                                        lifecycleScope.launch { wish.markSent() }
+                                                        showWish = false
                                                     } catch (_: ActivityNotFoundException) {
                                                         Toast.makeText(
                                                                 this@MainActivity,
@@ -667,8 +688,6 @@ class MainActivity : ComponentActivity() {
                                                             .show()
                                                     }
                                                 }
-                                                lifecycleScope.launch { wish.markSent() }
-                                                showWish = false
                                             },
                                             onSms = {
                                                 val phone = wishState.phone
@@ -686,6 +705,17 @@ class MainActivity : ComponentActivity() {
                                                                     wishState.message,
                                                                 )
                                                         )
+                                                        // Same reasoning as
+                                                        // onWhatsApp above:
+                                                        // no messaging app is
+                                                        // common enough on
+                                                        // some devices that
+                                                        // marking it sent
+                                                        // regardless would be
+                                                        // wrong far more than
+                                                        // rarely.
+                                                        lifecycleScope.launch { wish.markSent() }
+                                                        showWish = false
                                                     } catch (_: ActivityNotFoundException) {
                                                         Toast.makeText(
                                                                 this@MainActivity,
@@ -695,8 +725,6 @@ class MainActivity : ComponentActivity() {
                                                             .show()
                                                     }
                                                 }
-                                                lifecycleScope.launch { wish.markSent() }
-                                                showWish = false
                                             },
                                             onCopy = {
                                                 val clipboard =
