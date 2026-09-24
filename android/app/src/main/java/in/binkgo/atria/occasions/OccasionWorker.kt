@@ -10,6 +10,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import `in`.binkgo.atria.AppGraph
 import `in`.binkgo.atria.contacts.OccasionsRepository
+import `in`.binkgo.atria.vault.DocumentReminders
 import java.util.Calendar
 
 /**
@@ -40,13 +41,17 @@ class OccasionWorker(appContext: Context, params: WorkerParameters) :
         val today = isoDate(calendar)
         val year = calendar.get(Calendar.YEAR)
 
+        // Independent of birthdays and bills: any one outage makes the job
+        // retry without suppressing the other reminders.
+        val documentsDone = DocumentReminders.run(context, today)
+
         val occasionsDone = remindOccasions(context, today, year)
         val billsDone = remindBills(context, today)
 
         // Offline, or the session has lapsed. A reminder that arrives late in
         // the day is still a reminder; a run that quietly succeeded with no
         // answer would mean it is simply never mentioned.
-        return if (occasionsDone && billsDone) Result.success() else Result.retry()
+        return if (documentsDone && occasionsDone && billsDone) Result.success() else Result.retry()
     }
 
     private suspend fun remindOccasions(context: Context, today: String, year: Int): Boolean {

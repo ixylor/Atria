@@ -42,6 +42,7 @@ object OccasionScheduler {
      */
     fun ensureDaily(context: Context) {
         OccasionNotifications.ensureChannel(context)
+        `in`.binkgo.atria.vault.VaultNotifications.ensureChannel(context)
         BillNotifications.ensureChannel(context)
 
         val request =

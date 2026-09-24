@@ -1,6 +1,7 @@
 package `in`.binkgo.atria
 
 import android.content.Context
+import android.os.SystemClock
 import `in`.binkgo.atria.backup.BackupProgress
 import `in`.binkgo.atria.backup.BackupQueue
 import `in`.binkgo.atria.backup.DataStoreQueueStore
@@ -35,6 +36,9 @@ object AppGraph {
     @Volatile private var api: ApiClient? = null
     @Volatile private var queue: BackupQueue? = null
     @Volatile private var progress: BackupProgress? = null
+    /** Process-memory only. Killing the app always locks the vault. */
+    val vaultLock =
+        `in`.binkgo.atria.vault.VaultLock(clock = { SystemClock.elapsedRealtime() })
 
     fun api(context: Context): ApiClient =
         api

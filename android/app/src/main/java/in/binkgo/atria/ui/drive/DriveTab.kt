@@ -63,6 +63,8 @@ fun DriveTab(
     onClearSelection: () -> Unit,
     onDeleteSelected: () -> Unit,
     padding: PaddingValues,
+    /** Drawn under the header, above the photos: the vault's front door. Hidden while selecting. */
+    vaultEntry: @Composable () -> Unit = {},
 ) {
     var confirmingDelete by remember { mutableStateOf(false) }
 
@@ -110,6 +112,8 @@ fun DriveTab(
             }
             }
         }
+
+        if (!gallery.selecting) vaultEntry()
 
         RemoteGalleryScreen(
             state = gallery,

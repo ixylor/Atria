@@ -83,6 +83,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.androidx.work.runtime)
     implementation(libs.play.services.code.scanner)
+    implementation(libs.androidx.biometric)
+    implementation(libs.play.services.mlkit.document.scanner)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.datasource)
     implementation(libs.androidx.media3.ui)

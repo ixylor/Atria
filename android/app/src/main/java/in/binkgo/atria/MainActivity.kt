@@ -3,19 +3,25 @@ package `in`.binkgo.atria
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.activity.compose.BackHandler
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,10 +93,24 @@ import `in`.binkgo.atria.ui.theme.AtriaTheme
 import `in`.binkgo.atria.ui.wishes.WishScreen
 import `in`.binkgo.atria.ui.wishes.WishTarget
 import `in`.binkgo.atria.ui.wishes.WishViewModel
+import `in`.binkgo.atria.ui.vault.SecureWindow
+import `in`.binkgo.atria.ui.vault.VaultDetailScreen
+import `in`.binkgo.atria.ui.vault.VaultEntryRow
+import `in`.binkgo.atria.ui.vault.VaultFormScreen
+import `in`.binkgo.atria.ui.vault.VaultImageViewer
+import `in`.binkgo.atria.ui.vault.VaultListScreen
+import `in`.binkgo.atria.ui.vault.VaultLockedPane
+import `in`.binkgo.atria.ui.vault.VaultViewModel
+import `in`.binkgo.atria.vault.VaultFiles
+import `in`.binkgo.atria.vault.VaultGate
+import `in`.binkgo.atria.vault.VaultScanner
+import `in`.binkgo.atria.contacts.ContactsRepository
 import `in`.binkgo.atria.wishes.WhatsAppNumber
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val viewModel: AppViewModel by viewModels()
     private val gallery: GalleryViewModel by viewModels()
     private val onboarding: OnboardingViewModel by viewModels()
@@ -101,6 +121,7 @@ class MainActivity : ComponentActivity() {
     private val calendar: CalendarViewModel by viewModels()
     private val dialer: DialerViewModel by viewModels()
     private val wish: WishViewModel by viewModels()
+    private val vault: VaultViewModel by viewModels()
     private val money: MoneyViewModel by viewModels()
 
     /**
@@ -120,6 +141,8 @@ class MainActivity : ComponentActivity() {
      * of someone as if it came from Atria.
      */
     private val wishRequests = MutableStateFlow<WishIntentRequest?>(null)
+    /** Set by the Documents notification. It only ever opens the vault, which still asks for the lock. */
+    private val vaultRequests = MutableStateFlow(false)
 
     /** A notification only requests a screen; the server resolves the owned bill before payment. */
     private data class BillRequest(val payBillId: String?)
@@ -128,6 +151,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A fresh start has no business finding last session's exported scans.
+        if (savedInstanceState == null) VaultFiles.clear(this)
+        // The vault's background timeout. ON_STOP stamps the time; ON_START
+        // more than five minutes later locks, and the exports go with it.
+        lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> AppGraph.vaultLock.onStop()
+                    Lifecycle.Event.ON_START ->
+                        if (AppGraph.vaultLock.onStart()) VaultFiles.clear(this)
+                    else -> Unit
+                }
+            }
+        )
         // Only a genuinely fresh launch — never a restore, and never Recents
         // reopening a process the system killed. Both hand onCreate the same
         // original intent the notification built, and without this guard a
@@ -139,6 +176,7 @@ class MainActivity : ComponentActivity() {
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
         ) {
             consumeWishIntent(intent)
+            consumeVaultIntent(intent)
             consumeBillIntent(intent)
         }
         setContent {
@@ -416,6 +454,104 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
+                            // The vault, over the shell like the wish screen.
+                            // rememberSaveable so a rotation keeps it open;
+                            // after a process death it comes back locked,
+                            // because the lock itself is never saved.
+                            var showVault by rememberSaveable { mutableStateOf(false) }
+                            var vaultInsecure by rememberSaveable { mutableStateOf(false) }
+                            val vaultUnlocked by AppGraph.vaultLock.unlocked.collectAsState()
+
+                            val openVault: () -> Unit = {
+                                if (AppGraph.vaultLock.needsAuth()) {
+                                    AppGraph.vaultLock.lock()
+                                    VaultFiles.clear(this@MainActivity)
+                                }
+                                showVault = true
+                            }
+                            val closeVault: () -> Unit = {
+                                AppGraph.vaultLock.touch()
+                                vault.close()
+                                showVault = false
+                            }
+                            // Failure and cancel both go back to the Atria
+                            // tab, where the vault row is.
+                            val requestUnlock: () -> Unit = {
+                                when (VaultGate.access(VaultGate.deviceSecure(this@MainActivity))) {
+                                    VaultGate.Access.OpenWithoutLock -> {
+                                        vaultInsecure = true
+                                        AppGraph.vaultLock.unlock()
+                                    }
+                                    VaultGate.Access.Prompt ->
+                                        VaultGate.prompt(
+                                            this@MainActivity,
+                                            onUnlocked = {
+                                                vaultInsecure = false
+                                                AppGraph.vaultLock.unlock()
+                                            },
+                                            onRefused = {
+                                                showVault = false
+                                                tab = Tab.Drive
+                                            },
+                                        )
+                                }
+                            }
+                            // One place asks: opening the vault, coming back
+                            // to it after the timeout, and a restore after
+                            // process death all end up here.
+                            LaunchedEffect(showVault, vaultUnlocked) {
+                                if (showVault && !vaultUnlocked) requestUnlock()
+                            }
+                            LaunchedEffect(vaultUnlocked) { if (!vaultUnlocked) vault.forget() }
+                            val vaultRequest by vaultRequests.collectAsState()
+                            LaunchedEffect(vaultRequest) {
+                                if (vaultRequest) {
+                                    vaultRequests.value = false
+                                    tab = Tab.Drive
+                                    openVault()
+                                }
+                            }
+
+                            // Scan and pick both hand their files to the draft.
+                            // The scanner is a Play Services activity, so a long
+                            // scan can outlast the lock window. The draft
+                            // survives the re-lock, and the prompt just asks
+                            // again.
+                            val scanLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartIntentSenderForResult()
+                                ) { result ->
+                                    if (result.resultCode == RESULT_OK) {
+                                        val pages =
+                                            GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+                                                ?.pages
+                                                .orEmpty()
+                                                .map { it.imageUri }
+                                        vault.addFiles(pages, fromScanner = true)
+                                    }
+                                }
+                            val startScan: () -> Unit = {
+                                VaultScanner.client()
+                                    .getStartScanIntent(this@MainActivity)
+                                    .addOnSuccessListener { sender ->
+                                        scanLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                    }
+                                    .addOnFailureListener {
+                                        Toast.makeText(
+                                                this@MainActivity,
+                                                "The scanner isn't available on this phone. Use Pick file",
+                                                Toast.LENGTH_LONG,
+                                            )
+                                            .show()
+                                    }
+                            }
+                            val pickVaultFile =
+                                rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                    uri?.let { vault.addFiles(listOf(it), fromScanner = false) }
+                                }
+                            val searchContacts: suspend (String) -> List<`in`.binkgo.atria.contacts.ContactSummary>? =
+                                { query -> ContactsRepository(AppGraph.api(this@MainActivity)).list(query)?.contacts }
+
                             val todayStateForWish by today.state.collectAsState()
                             val wishRequest by wishRequests.collectAsState()
                             LaunchedEffect(wishRequest, todayStateForWish.todayOccasions) {
@@ -508,6 +644,7 @@ class MainActivity : ComponentActivity() {
                                             onWish = { o ->
                                                 openWish(WishTarget(o.contactId, o.kind, o.label))
                                             },
+                                            onOpenVault = openVault,
                                             onPayBill = money::startPay,
                                             onOpenBill = { bill ->
                                                 money.openDetail(bill)
@@ -562,6 +699,8 @@ class MainActivity : ComponentActivity() {
                                         LaunchedEffect(Unit) {
                                             if (!remoteState.loadedOnce) remoteGallery.refresh()
                                         }
+                                        LaunchedEffect(Unit) { vault.refreshSummary() }
+                                        val vaultSummary by vault.state.collectAsState()
 
                                         DriveTab(
                                             gallery = remoteState,
@@ -585,6 +724,12 @@ class MainActivity : ComponentActivity() {
                                             onClearSelection = remoteGallery::clearSelection,
                                             onDeleteSelected = remoteGallery::deleteSelected,
                                             padding = padding,
+                                            vaultEntry = {
+                                                VaultEntryRow(
+                                                    summary = vaultSummary.summary,
+                                                    onOpen = openVault,
+                                                )
+                                            },
                                         )
                                     },
                                     settings = { padding ->
@@ -998,6 +1143,97 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
+                                // The vault, over everything but the wish
+                                // screen. SecureWindow sits at this root so
+                                // moving between vault screens never drops
+                                // FLAG_SECURE in between.
+                                if (showVault) {
+                                    val vaultState by vault.state.collectAsState()
+
+                                    SecureWindow(window)
+
+                                    BackHandler {
+                                        when {
+                                            vaultState.draft != null -> vault.cancelEdit()
+                                            vaultState.viewing != null -> vault.closeViewer()
+                                            vaultState.openId != null -> vault.close()
+                                            else -> closeVault()
+                                        }
+                                    }
+
+                                    LaunchedEffect(vaultUnlocked) {
+                                        if (vaultUnlocked && !vaultState.loadedOnce) vault.refresh()
+                                    }
+
+                                    LaunchedEffect(vaultState.message) {
+                                        vaultState.message?.let { text ->
+                                            Toast.makeText(this@MainActivity, text, Toast.LENGTH_SHORT).show()
+                                            vault.messageShown()
+                                        }
+                                    }
+
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        val viewing = vaultState.viewing
+                                        when {
+                                            !vaultUnlocked ->
+                                                VaultLockedPane(onUnlock = requestUnlock, onBack = closeVault)
+                                            viewing != null ->
+                                                VaultImageViewer(viewing = viewing, onClose = vault::closeViewer)
+                                            vaultState.draft != null ->
+                                                VaultFormScreen(
+                                                    draft = vaultState.draft!!,
+                                                    saving = vaultState.saving,
+                                                    searchContacts = searchContacts,
+                                                    onChange = vault::updateDraft,
+                                                    onScan = startScan,
+                                                    onPickFile = {
+                                                        pickVaultFile.launch(arrayOf("image/*", "application/pdf"))
+                                                    },
+                                                    onSave = vault::save,
+                                                    onCancel = vault::cancelEdit,
+                                                )
+                                            vaultState.openId != null ->
+                                                VaultDetailScreen(
+                                                    state = vaultState,
+                                                    preview = vault::preview,
+                                                    onBack = vault::close,
+                                                    onRetry = vault::retryOpen,
+                                                    onOpenFile = { file ->
+                                                        if (file.isPdf) {
+                                                            vault.export(listOf(file)) { files ->
+                                                                files.firstOrNull()?.let { (f, mime) ->
+                                                                    viewVaultFile(f, mime)
+                                                                }
+                                                            }
+                                                        } else {
+                                                            vault.view(file)
+                                                        }
+                                                    },
+                                                    onCopyNumber = { number ->
+                                                        copySensitive("Document number", number)
+                                                    },
+                                                    onShare = {
+                                                        val files =
+                                                            vaultState.open?.files.orEmpty().filter { it.hasOriginal }
+                                                        vault.export(files) { ready -> shareVaultFiles(ready) }
+                                                    },
+                                                    onEdit = vault::startEdit,
+                                                    onDelete = vault::deleteOpen,
+                                                )
+                                            else ->
+                                                VaultListScreen(
+                                                    state = vaultState,
+                                                    insecure = vaultInsecure,
+                                                    preview = vault::preview,
+                                                    onBack = closeVault,
+                                                    onRetry = vault::refresh,
+                                                    onOpen = vault::open,
+                                                    onAdd = vault::startCreate,
+                                                )
+                                        }
+                                    }
+                                }
+
                                 // Last, so it draws — and receives back
                                 // presses — over every overlay above:
                                 // contact detail, the dialer, the calendar,
@@ -1138,6 +1374,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeWishIntent(intent)
+        consumeVaultIntent(intent)
         consumeBillIntent(intent)
     }
 
@@ -1162,6 +1399,13 @@ class MainActivity : ComponentActivity() {
         wishRequests.value = WishIntentRequest(contactId, kind)
     }
 
+    /** Stripped after reading so a rotation cannot reopen a vault the owner already left. */
+    private fun consumeVaultIntent(intent: Intent) {
+        if (!intent.getBooleanExtra(EXTRA_OPEN_VAULT, false)) return
+        intent.removeExtra(EXTRA_OPEN_VAULT)
+        vaultRequests.value = true
+    }
+
     /** Remove consumed extras so rotation cannot reopen a dismissed payment dialog. */
     private fun consumeBillIntent(intent: Intent) {
         val payBillId = intent.getStringExtra(EXTRA_PAY_BILL)
@@ -1178,6 +1422,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_WISH_LABEL = "wish_label"
         const val EXTRA_PAY_BILL = "pay_bill"
         const val EXTRA_OPEN_MONEY = "open_money"
+        const val EXTRA_OPEN_VAULT = "open_vault"
     }
 }
 
@@ -1211,6 +1456,67 @@ private fun ComponentActivity.playWithSystemPlayer(media: LocalMedia) {
         startActivity(intent)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "No video player installed", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** A vault PDF in whatever viewer the phone has, reading through a one-off URI grant. */
+private fun ComponentActivity.viewVaultFile(file: File, mimeType: String) {
+    val intent =
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(VaultFiles.uri(this@viewVaultFile, file), mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "No app on this phone opens PDFs", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * Shares every original of a document. The URIs also ride in ClipData,
+ * because on API 29+ the chooser passes the read grant only for URIs listed
+ * there.
+ */
+private fun ComponentActivity.shareVaultFiles(files: List<Pair<File, String>>) {
+    if (files.isEmpty()) return
+    val uris = ArrayList<Uri>(files.map { (file, _) -> VaultFiles.uri(this, file) })
+    val send =
+        if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        }
+    send.type = files.map { it.second }.distinct().singleOrNull() ?: "*/*"
+    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData =
+        ClipData.newRawUri(null, uris[0]).also { clip -> uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) } }
+    try {
+        startActivity(Intent.createChooser(send, "Share document"))
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(this, "Nothing on this phone can share this", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * Copies a document number marked sensitive, so the keyboard's clipboard
+ * preview on Android 13+ shows dots rather than the number.
+ */
+private fun ComponentActivity.copySensitive(label: String, text: String) {
+    val clip =
+        ClipData.newPlainText(label, text).apply {
+            description.extras =
+                PersistableBundle().apply {
+                    putBoolean(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ClipDescription.EXTRA_IS_SENSITIVE
+                        else "android.content.extra.IS_SENSITIVE",
+                        true,
+                    )
+                }
+        }
+    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
     }
 }
 

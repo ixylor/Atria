@@ -104,6 +104,21 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <!--
+          Original vault files are written only to cacheDir/vault and exposed
+          to a chosen viewer/share target for that one intent. Never exported
+          broadly; FileProvider enforces the temporary URI grant.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.vault.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/vault_file_paths" />
+        </provider>
     </application>
 
 </manifest>

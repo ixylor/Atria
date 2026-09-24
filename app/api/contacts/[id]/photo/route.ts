@@ -12,9 +12,7 @@ import {
   type PhotoSource,
   type PhotoVariant,
 } from "@/lib/contacts/photo"
-import { TelegramError, sendDocument } from "@/lib/telegram/client"
-import { fetchStoredBytes } from "@/lib/telegram/fetch-bytes"
-import { pickStorageChannel } from "@/lib/upload/channel"
+import { serveStoredMessage, storeSingleMessage } from "@/lib/telegram/single-message"
 import { MAX_PREVIEW_BYTES } from "@/lib/upload/rules"
 
 // Node runtime: forwards a body to Telegram.
@@ -97,45 +95,20 @@ export async function POST(
     return Response.json({ error: "photo-too-large", limit }, { status: 413 })
   }
 
-  // Same split as the chunk route: onboarding is the user's to finish (409), an
-  // unreadable database is ours (503).
-  let chatId: string | null
-  try {
-    chatId = await pickStorageChannel(session.user.id)
-  } catch (error) {
-    console.error("[contacts/photo] could not read the storage channel", error)
-    return Response.json({ error: "storage-unavailable" }, { status: 503 })
-  }
-  if (!chatId) return Response.json({ error: "onboarding-required" }, { status: 409 })
-
-  let message
-  try {
-    message = await sendDocument({
-      chatId,
-      filename: `${id}.${variant}.${EXTENSIONS[mimeType]}`,
-      bytes,
-    })
-  } catch (error) {
-    const telegramError = error as TelegramError
-    if (telegramError.retryAfter !== undefined) {
-      return Response.json(
-        { error: "rate-limited", retryAfter: telegramError.retryAfter },
-        { status: 429, headers: { "retry-after": String(telegramError.retryAfter) } },
-      )
-    }
-    console.error("[contacts/photo] sendDocument failed", telegramError.description ?? error)
-    return Response.json({ error: "storage-unavailable" }, { status: 502 })
-  }
+  const stored = await storeSingleMessage({
+    ownerId: session.user.id,
+    filename: `${id}.${variant}.${EXTENSIONS[mimeType]}`,
+    bytes,
+    logTag: "contacts/photo",
+  })
+  if (!stored.ok) return stored.response
 
   await upsertPhoto({
     contactId: id,
     variant,
     source,
     mimeType,
-    chatId,
-    messageId: message.message_id,
-    fileUniqueId: message.document.file_unique_id,
-    fileId: message.document.file_id ?? null,
+    ...stored.message,
     sizeBytes: bytes.byteLength,
     width,
     height,
@@ -160,30 +133,14 @@ export async function GET(
   const pointer = await loadPhotoPointer(session.user.id, id, variant)
   if (!pointer) return notFound()
 
-  let bytes: ArrayBuffer
-  try {
-    bytes = await fetchStoredBytes(pointer, {
-      persistFileId: (fileId) => persistPhotoFileId(pointer.photoId, fileId),
-    })
-  } catch (error) {
-    if (error instanceof TelegramError && error.retryAfter !== undefined) {
-      return Response.json(
-        { error: "rate-limited", retryAfter: error.retryAfter },
-        { status: 429, headers: { "retry-after": String(error.retryAfter) } },
-      )
-    }
-    console.error("[contacts/photo] could not read photo bytes", error)
-    return Response.json({ error: "storage-unavailable" }, { status: 502 })
-  }
-
-  return new Response(bytes, {
-    headers: {
-      "content-type": pointer.mimeType,
-      "content-length": String(bytes.byteLength),
-      // Private, because a contact photo belongs to one owner and must never
-      // sit in a shared cache. An hour, because the bytes never change.
-      "cache-control": "private, max-age=3600",
-    },
+  // Private, because a contact photo belongs to one owner and must never sit
+  // in a shared cache. An hour, because the bytes never change.
+  return serveStoredMessage({
+    pointer,
+    mimeType: pointer.mimeType,
+    cacheControl: "private, max-age=3600",
+    persistFileId: (fileId) => persistPhotoFileId(pointer.photoId, fileId),
+    logTag: "contacts/photo",
   })
 }
 

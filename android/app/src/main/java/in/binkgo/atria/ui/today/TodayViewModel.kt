@@ -16,6 +16,8 @@ import `in`.binkgo.atria.ledger.LedgerRepository
 import `in`.binkgo.atria.ui.calendar.addDays
 import `in`.binkgo.atria.ui.calendar.daysBetween
 import `in`.binkgo.atria.ui.contacts.localIsoDate
+import `in`.binkgo.atria.vault.ExpiringDocument
+import `in`.binkgo.atria.vault.VaultRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +34,7 @@ data class TodayUiState(
     val events: List<EventOccurrence> = emptyList(),
     val balances: List<ContactBalance> = emptyList(),
     val totals: List<BalanceTotal> = emptyList(),
+    val documents: List<ExpiringDocument> = emptyList(),
     /** Overdue bills and the next three days, using the phone's local date. */
     val bills: List<Bill> = emptyList(),
     val loadedOnce: Boolean = false,
@@ -88,7 +91,8 @@ data class TodayUiState(
                 occasions.isEmpty() &&
                 events.isEmpty() &&
                 balances.isEmpty() &&
-                bills.isEmpty()
+                bills.isEmpty() &&
+                documents.isEmpty()
 }
 
 /**
@@ -109,6 +113,7 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
     private val occasions = OccasionsRepository(api)
     private val events = EventsRepository(api)
     private val ledger = LedgerRepository(api)
+    private val vault = VaultRepository(api)
     private val billsRepo = BillsRepository(api)
 
     private val _state = MutableStateFlow(TodayUiState())
@@ -153,18 +158,20 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
             val eventsCall =
                 async { events.between(today, addDays(today, HORIZON_DAYS) ?: today) }
             val balancesCall = async { ledger.balances() }
+            val documentsCall = async { vault.expiring(today, within = DOCUMENTS_WINDOW_DAYS) }
             val billsCall = async { billsRepo.due(today, within = BILL_DAYS) }
 
             val upcoming = occasionsCall.await()
             val diary = eventsCall.await()
             val balances = balancesCall.await()
+            val documents = documentsCall.await()
             val dueBills = billsCall.await()
 
             _state.update {
                 // Null from either repository means the call failed, not that
                 // there is nothing on. "Nothing today" is a real and pleasant
                 // answer, and an outage is not allowed to impersonate it.
-                if (upcoming == null && diary == null && balances == null && dueBills == null) {
+                if (upcoming == null && diary == null && balances == null && documents == null && dueBills == null) {
                     it.copy(loading = false, loadedOnce = true, error = "Couldn't reach Atria")
                 } else {
                     it.copy(
@@ -174,11 +181,12 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
                         events = diary ?: it.events,
                         balances = balances?.balances ?: it.balances,
                         totals = balances?.totals ?: it.totals,
+                        documents = documents?.documents ?: it.documents,
                         bills = dueBills ?: it.bills,
                         loading = false,
                         loadedOnce = true,
                         error =
-                            if (upcoming == null || diary == null || balances == null || dueBills == null) {
+                            if (upcoming == null || diary == null || balances == null || documents == null || dueBills == null) {
                                 "Some of this is out of date"
                             } else {
                                 null
@@ -200,5 +208,7 @@ class TodayViewModel(application: Application) : AndroidViewModel(application) {
          */
         const val HORIZON_DAYS = 14
         const val BILL_DAYS = 3
+        /** Expired, and expiring within a month: the ones worth a glance on the front door. */
+        const val DOCUMENTS_WINDOW_DAYS = 30
     }
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Only the vault's own export folder, never the whole cache: the HTTP cache and
+  the thumbnail cache live beside it, and a FileProvider path is a promise
+  about what another app may be handed.
+-->
+<paths>
+    <cache-path name="vault" path="vault/" />
+</paths>

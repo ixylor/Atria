@@ -51,6 +51,9 @@ import `in`.binkgo.atria.ui.contacts.ContactAvatar
 import `in`.binkgo.atria.ui.contacts.localIsoDate
 import `in`.binkgo.atria.ui.contacts.rememberContactPhotoUrl
 import `in`.binkgo.atria.wishes.WishedStore
+import `in`.binkgo.atria.ui.vault.TypeBadge
+import `in`.binkgo.atria.vault.ExpiringDocument
+import `in`.binkgo.atria.vault.VaultLabels
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -94,6 +97,8 @@ fun TodayScreen(
     wished: Set<String>,
     /** Opens the wish screen for this occasion. The Activity owns the screen; this tab only asks for it. */
     onWish: (Occasion) -> Unit,
+    /** Opens the vault, through its lock. Documents are listed here without numbers. */
+    onOpenVault: () -> Unit,
     onPayBill: (Bill) -> Unit,
     onOpenBill: (Bill) -> Unit,
     padding: PaddingValues,
@@ -278,6 +283,11 @@ fun TodayScreen(
             }
         }
 
+        if (state.documents.isNotEmpty()) {
+            SectionLabel("Documents")
+            state.documents.forEach { doc -> DocumentRow(doc = doc, onOpen = onOpenVault) }
+        }
+
         if (state.balances.isNotEmpty()) {
             UdharCard(state = state, onOpenContact = onOpenContact)
         }
@@ -377,6 +387,38 @@ private fun EventRow(event: EventOccurrence, onOpen: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** An expiring document, in the shape of the rows around it. No number: Today is outside the lock. */
+@Composable
+private fun DocumentRow(doc: ExpiringDocument, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TypeBadge(
+            doc.type,
+            Modifier.size(36.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                VaultLabels.withHolder(doc.type, doc.title, doc.holderName),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                VaultLabels.expiryPhrase(doc.daysLeft).orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color =
+                    if (doc.status == "expired") MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

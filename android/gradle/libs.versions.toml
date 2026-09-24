@@ -1,4 +1,6 @@
 [versions]
+biometric = "1.1.0"
+documentScanner = "16.0.0"
 agp = "9.3.2"
 coreKtx = "1.19.0"
 junit = "4.13.2"
@@ -24,6 +26,12 @@ media3 = "1.11.0"
 robolectric = "4.16.1"
 
 [libraries]
+# BiometricPrompt with a device-credential fallback, which is what the vault's
+# lock screen promises. Kept out of Compose: FragmentActivity owns the prompt.
+androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+# Google's document scanner UI, which is edge detection, cropping and cleanup in
+# a Play Services activity. Like the code scanner it needs no CAMERA permission.
+play-services-mlkit-document-scanner = { group = "com.google.android.gms", name = "play-services-mlkit-document-scanner", version.ref = "documentScanner" }
 # Loads content:// thumbnails straight into Compose. Doing this by hand means
 # a bitmap cache, a decode pool, and per-tile cancellation on scroll — all of
 # which Coil already does correctly.
