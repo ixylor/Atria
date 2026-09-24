@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 @AGENTS.md
 
+For a source-based project map, feature status, skill guide, and known documentation drift, read [docs/KNOWLEDGE.md](docs/KNOWLEDGE.md).
+
 ## Commands
 
 Package manager is **pnpm** (pinned via `packageManager: pnpm@10.25.0`).
@@ -29,7 +31,7 @@ pnpm db:down     # stop the database, keeping data
 
 `ownerId` columns throughout the schema (`contact`, `node`, `event`, `ledger_entry`, `album`, `storage_channel`, …) are the actual multi-tenant partitioning key — every query that reads or writes user data must filter by the authenticated user's id. Public share endpoints authorize by an opaque per-share token rather than by `ownerId` directly, but the album a token resolves to still belongs to exactly one `ownerId`.
 
-**The database driver is the same in both environments, on purpose.** Production is Neon over HTTP; local development is Postgres in Docker behind a proxy speaking the same protocol (`docker-compose.yml`). Neon's HTTP driver cannot open a transaction, and `lib/db/driver-constraints.test.ts` fails the build on any `db.transaction()` call — so never "fix" local development by swapping in `drizzle-orm/node-postgres`, which would let that bug pass locally and 500 in production. Apply migrations with `pnpm db:migrate`; `drizzle-kit migrate` picks Neon's websocket driver and silently applies nothing against the local proxy.
+**The database driver is the same in both environments, on purpose.** Production is Neon over HTTP; local development is Postgres in Docker behind a proxy speaking the same protocol (`docker-compose.yml`). Neon's HTTP driver cannot open a transaction, and `lib/db/driver-constraints.test.ts` fails `pnpm test` on any `db.transaction()` call — so never "fix" local development by swapping in `drizzle-orm/node-postgres`, which would let that bug pass locally and 500 in production. Apply migrations with `pnpm db:migrate`; `drizzle-kit migrate` picks Neon's websocket driver and silently applies nothing against the local proxy.
 
 Versions matter here — this is **Next.js 16 / React 19 / Tailwind v4 / antd v6**, all of which broke conventions from earlier majors. Consult `node_modules/next/dist/docs/` (see AGENTS.md above) rather than relying on remembered Next.js APIs.
 
@@ -38,7 +40,7 @@ Consequences of those versions that are already visible in the code:
 - **Route props are globally typed.** `app/layout.tsx` uses `LayoutProps<"/">` — a type Next generates into `.next/types` and injects globally, keyed by the route path. Use `LayoutProps<...>` / `PageProps<...>` instead of hand-writing `{ children: React.ReactNode }` or params types. These types only exist after `next dev`/`next build` has generated them, so a cold clone typechecks only after a build.
 - **Tailwind v4 is configured in CSS, not JS.** `app/globals.css` does `@import "tailwindcss"` and declares design tokens in an `@theme inline` block. There is no `tailwind.config.*` — add theme values as CSS custom properties in that block. PostCSS wiring is `@tailwindcss/postcss` in `postcss.config.mjs`.
 - **antd v6 needs the SSR registry.** The root layout wraps children in `<AntdRegistry>` from `@ant-design/nextjs-registry` so antd's CSS-in-JS is extracted during SSR instead of flashing unstyled. Keep new antd usage inside that tree, and remember antd components are client components — files using them need `"use client"`. `@ant-design/cssinjs` is a direct dependency on purpose: the registry needs it resolvable from the project root, and pnpm's strict isolation would otherwise hide antd's nested copy and break the build. Don't remove it as "unused".
-- Fonts come from `next/font/google` (Geist / Geist_Mono) and are exposed as the `--font-geist-sans` / `--font-geist-mono` variables consumed by the `@theme inline` block.
+- Fonts come from `next/font/google`: Archivo for reading and Instrument Serif for display, exposed through the variables consumed by the `@theme inline` block.
 
 ## Ant Design
 
@@ -58,7 +60,7 @@ antd doctor                           # project-level antd config + peer-dep hea
 
 ## Skills
 
-`.agents/skills/` holds vendored skills tracked by `skills-lock.json` (the `antd` CLI skill, Better Auth practices + `create-auth`, and Anthropic's `frontend-design`), installed via `npx skills add <owner>/<repo>`. `.claude/skills/` holds symlinks into it. Auth is not implemented yet — the presence of those skills is the signal that Better Auth is the intended approach when auth work starts. Treat `.agents/skills/**` as vendored: update via the skills tooling that owns `skills-lock.json`, not by hand-editing SKILL.md files.
+`.agents/skills/` holds vendored skills tracked by `skills-lock.json` (the `antd` CLI skill, Better Auth practices + `create-auth`, and Anthropic's `frontend-design`), installed via `npx skills add <owner>/<repo>`. `.claude/skills/` exposes the same guidance. Better Auth with the custom Telegram plugin is implemented in `lib/auth/`; use the matching skills for changes to that setup. Treat `.agents/skills/**` as vendored: update via the skills tooling that owns `skills-lock.json`, not by hand-editing SKILL.md files.
 
 ## AGENTS.md
 

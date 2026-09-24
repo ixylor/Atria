@@ -37,6 +37,8 @@ enum class Tab {
     /** What is happening: occasions and who owes whom. The app's front door. */
     Today,
     Contacts,
+    /** Bills now; savings goals later. */
+    Money,
     /** What is on the server — and the way to put more there. */
     Drive,
     Settings,
@@ -64,6 +66,7 @@ fun HomeShell(
     outstandingCount: Int,
     today: @Composable (PaddingValues) -> Unit,
     contacts: @Composable (PaddingValues) -> Unit,
+    money: @Composable (PaddingValues) -> Unit,
     drive: @Composable (PaddingValues) -> Unit,
     settings: @Composable (PaddingValues) -> Unit,
 ) {
@@ -80,6 +83,7 @@ fun HomeShell(
             when (tab) {
                 Tab.Today -> today(padding)
                 Tab.Contacts -> contacts(padding)
+                Tab.Money -> money(padding)
                 Tab.Drive -> drive(padding)
                 Tab.Settings -> settings(padding)
             }
@@ -135,6 +139,12 @@ private fun FloatingTabBar(tab: Tab, onTabChange: (Tab) -> Unit, outstanding: In
                     label = "People",
                 )
                 TabItem(
+                    selected = tab == Tab.Money,
+                    onClick = { onTabChange(Tab.Money) },
+                    icon = R.drawable.ic_tab_money,
+                    label = "Money",
+                )
+                TabItem(
                     selected = tab == Tab.Drive,
                     onClick = { onTabChange(Tab.Drive) },
                     icon = R.drawable.ic_tab_drive,
@@ -165,7 +175,7 @@ private fun RowScope.TabItem(
     val interaction = remember { MutableInteractionSource() }
 
     Row(
-        Modifier.weight(1f)
+        Modifier.weight(if (selected) 1.45f else 1f)
             .height(44.dp)
             .clip(RoundedCornerShape(22.dp))
             .background(
@@ -204,7 +214,7 @@ private fun RowScope.TabItem(
             Icon(painterResource(icon), contentDescription = label, Modifier.size(21.dp), tint = tint)
         }
 
-        // The label appears only on the selected tab. Four labels at this width
+        // The label appears only on the selected tab. Five labels at this width
         // would either truncate or force the bar wider than the content it
         // floats over; the icons carry the rest, and the selected one says
         // where you are.

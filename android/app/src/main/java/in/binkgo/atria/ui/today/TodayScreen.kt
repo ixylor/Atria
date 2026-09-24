@@ -40,6 +40,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import `in`.binkgo.atria.R
+import `in`.binkgo.atria.bills.Bill
+import `in`.binkgo.atria.ui.money.BillRow
 import `in`.binkgo.atria.contacts.Occasion
 import `in`.binkgo.atria.events.EventOccurrence
 import `in`.binkgo.atria.ui.calendar.timeLabel
@@ -75,8 +77,7 @@ fun TodayScreen(
      * The calendar lives behind this tab rather than in the tab bar. Today is
      * the front door and answers "what is happening now"; the grid answers
      * "what is happening in March", which is a question people ask far less
-     * often than four tabs' worth of prominence would imply — and a fifth tab
-     * would crowd a bar deliberately kept small.
+     * often than permanent placement in the tab bar would imply.
      */
     onOpenCalendar: () -> Unit,
     /**
@@ -93,6 +94,8 @@ fun TodayScreen(
     wished: Set<String>,
     /** Opens the wish screen for this occasion. The Activity owns the screen; this tab only asks for it. */
     onWish: (Occasion) -> Unit,
+    onPayBill: (Bill) -> Unit,
+    onOpenBill: (Bill) -> Unit,
     padding: PaddingValues,
 ) {
     val photoUrl = rememberContactPhotoUrl()
@@ -224,6 +227,14 @@ fun TodayScreen(
             SectionLabel("On today")
             todayEvents.forEach { event ->
                 EventRow(event = event, onOpen = onOpenCalendar)
+            }
+        }
+
+        // Due bills need action today, before the longer view of the fortnight.
+        if (state.bills.isNotEmpty()) {
+            SectionLabel("Bills")
+            state.bills.forEach { bill ->
+                BillRow(bill = bill, onOpen = { onOpenBill(bill) }, onPay = { onPayBill(bill) })
             }
         }
 

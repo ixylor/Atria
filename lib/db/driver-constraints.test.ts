@@ -23,34 +23,34 @@ const SOURCE = /\.tsx?$/
 const SKIP = new Set(["node_modules", ".next", "dist"])
 
 async function sourceFiles(dir: string): Promise<string[]> {
-  const found: string[] = []
+  const entries = await readdir(dir, { withFileTypes: true })
+  const groups = await Promise.all(
+    entries.map(async (entry): Promise<string[]> => {
+      if (SKIP.has(entry.name)) return []
+      const path = join(dir, entry.name)
 
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (SKIP.has(entry.name)) continue
-    const path = join(dir, entry.name)
-
-    if (entry.isDirectory()) found.push(...(await sourceFiles(path)))
-    // This file names the forbidden call in its own prose, and a test that
-    // fails on itself would be unfixable.
-    else if (SOURCE.test(entry.name) && entry.name !== "driver-constraints.test.ts") {
-      found.push(path)
-    }
-  }
-
-  return found
+      if (entry.isDirectory()) return sourceFiles(path)
+      // This file names the forbidden call in its own prose, and a test that
+      // fails on itself would be unfixable.
+      if (SOURCE.test(entry.name) && entry.name !== "driver-constraints.test.ts") return [path]
+      return []
+    }),
+  )
+  return groups.flat()
 }
 
 describe("neon-http driver constraints", () => {
   it("has no db.transaction call anywhere, because the driver throws on one", async () => {
     const files = (await Promise.all(ROOTS.map(sourceFiles))).flat()
 
-    const offenders: string[] = []
-    for (const file of files) {
-      const source = await readFile(file, "utf8")
-      // `db.transaction(` and `database.transaction(` both; the receiver name
-      // varies but the member does not.
-      if (/\b\w*[Dd]b\.transaction\s*\(/.test(source)) offenders.push(file)
-    }
+    const scanned = await Promise.all(
+      files.map(async (file) => ({ file, source: await readFile(file, "utf8") })),
+    )
+    // `db.transaction(` and `database.transaction(` both; the receiver name
+    // varies but the member does not.
+    const offenders = scanned
+      .filter(({ source }) => /\b\w*[Dd]b\.transaction\s*\(/.test(source))
+      .map(({ file }) => file)
 
     expect(offenders).toEqual([])
   })

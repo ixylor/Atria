@@ -43,7 +43,13 @@ object Money {
 
         val grouped = group(units.toString())
         val prefix = symbol ?: "${currency.uppercase()} "
-        return (if (negative) "-" else "") + prefix + grouped + "." + "%02d".format(fraction)
+        return (if (negative) "-" else "") + prefix + grouped + "." + fraction.toString().padStart(2, '0')
+    }
+
+    /** Whole rupees omit `.00` in reminders; actual paise must never be rounded away. */
+    fun formatShort(amountMinor: Long, currency: String = "INR"): String {
+        val full = format(amountMinor, currency)
+        return if (amountMinor % 100 == 0L) full.removeSuffix(".00") else full
     }
 
     /**
